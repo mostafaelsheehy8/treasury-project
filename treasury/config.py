@@ -17,6 +17,12 @@ DATA_DIR = Path("runtime") / "data"
 # day of the live evaluation; override with: founder --expires YYYY-MM-DD
 CERT_EXPIRES = "2026-12-31"
 
+# Milestone 2 file names (in each program's own data folder)
+SHARE_FILE = "share.secret"
+COMMITMENTS_FILE = "commitments.json"
+VAULT_META_FILE = "vault.json"
+VAULT_ENC_FILE = "vault.enc"
+
 # Project parameters. Keep these configurable; do not hard-code t=3 or n=5
 # inside protocol algorithms.
 DEFAULT_T = 3

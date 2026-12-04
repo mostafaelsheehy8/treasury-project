@@ -4,12 +4,13 @@ import json
 import socket
 from pathlib import Path
 
-from . import login
+from . import login, opening, sharing
 from .channel import ChannelError, HandshakeError, member_handshake
-from .config import GROUP, DATA_DIR, HOST, SERVER_PORT, SOCKET_TIMEOUT_SECONDS, WEAKNESS_NAMES, validate_group
+from .config import (GROUP, DATA_DIR, HOST, SERVER_PORT, SHARE_FILE, SOCKET_TIMEOUT_SECONDS,
+                     WEAKNESS_NAMES, validate_group)
 from .framing import ProtocolError
 from .group import G, P, from_hex, short, to_hex
-from .keys import load_identity, sig_short
+from .keys import load_identity, sig_short, verify
 from .logging_utils import get_logger
 from .requests import sign_request
 
@@ -129,6 +130,63 @@ class Member:
                       reply.get("status") or "REJECTED: " + str(reply.get("error")))
         return reply.get("ok", False)
 
+    # ---------- Milestone 2: share check and vault opening ----------
+    def index(self) -> int:
+        return int(self.name[1:])
+
+    def load_share(self) -> int:
+        path = self.folder / SHARE_FILE
+        if not path.exists():
+            raise SystemExit(f"{self.name}: no share file; run the founder setup first")
+        return from_hex(path.read_text().strip())
+
+    def get_vault_info(self):
+        """Fetch the signed commitments + c1, c2 from the server; verify founder's signature."""
+        reply = self.call({"op": "vault-info"})
+        if not reply.get("ok"):
+            raise SystemExit(f"vault-info refused: {reply.get('error')}")
+        cs = reply["commitments"]
+        body = {"commitments": cs["commitments"], "t": cs["t"], "n": cs["n"]}
+        if not verify(self.founder_pub, body, cs["sig"]):
+            raise SystemExit("founder signature on commitments INVALID")
+        commitments = [from_hex(c) for c in cs["commitments"]]
+        return commitments, cs["t"], from_hex(reply["c1"]), from_hex(reply["c2"])
+
+    def check_share(self, commitments) -> bool:
+        """Verify g^{s_i} = h_i; complain and refuse if it fails (unless skipping)."""
+        i, s_i = self.index(), self.load_share()
+        ok = sharing.verify_share(s_i, i, commitments)
+        h_i = sharing.verification_key(i, commitments)
+        self.log.info("share check: g^s_%d vs h_%d=%s -> %s", i, i, short(h_i),
+                      "OK" if ok else "FAILED")
+        if not ok and "no-share-check" not in self.weak:
+            self.call({"op": "complaint", "reason": f"share of {self.name} does not match commitments"})
+            self.log.warning("share does not match commitments: complaint sent, refusing to take part")
+        return ok
+
+    def open_vault(self) -> bool:
+        """Signed request to open the vault."""
+        return self.send_request("open", {"vault": "treasury"})
+
+    def send_dec_share(self, cheat: bool = False) -> bool:
+        commitments, t, c1, c2 = self.get_vault_info()
+        if not self.check_share(commitments) and "no-share-check" not in self.weak:
+            return False
+        i, s_i = self.index(), self.load_share()
+        h_i = sharing.verification_key(i, commitments)
+        d_i, proof = opening.make_decryption_share(
+            s_i, i, c1, h_i, weak_no_proof=("no-proof" in self.weak), cheat=cheat)
+        msg = {"op": "dec-share", "d": to_hex(d_i)}
+        if proof is not None:
+            msg["proof"] = {k: to_hex(v) for k, v in proof.items()}
+        if cheat:
+            self.log.warning("CHEAT: sending d_%d * g instead of d_%d (attack A5)", i, i)
+        reply = self.call(msg)
+        self.log.info("dec share d=%s%s -> %s", short(d_i),
+                      " (no proof, WEAK)" if proof is None else "",
+                      reply.get("status") or "REJECTED: " + str(reply.get("error")))
+        return reply.get("ok", False)
+
     def shell(self) -> None:
         """Type commands live (useful for new inputs from the examiner)."""
         print("commands: spend <amount> <reason>   tamper <amount> <reason>   "
@@ -153,6 +211,12 @@ class Member:
                     self.login_interactive()
                 elif cmd == "login-ni":
                     self.login_noninteractive()
+                elif cmd == "open":
+                    self.open_vault()
+                elif cmd == "share":
+                    self.send_dec_share(cheat=False)
+                elif cmd == "cheat-share":
+                    self.send_dec_share(cheat=True)
                 elif cmd in ("quit", "exit"):
                     return
                 elif cmd:
@@ -176,6 +240,10 @@ def main() -> None:
     parser.add_argument("--tamper", action="store_true",
                         help="demo: change one character of each spend request after signing")
     parser.add_argument("--replay", action="store_true", help="demo: resend the last signed request")
+    parser.add_argument("--open", action="store_true", help="M2: send a signed request to open the vault")
+    parser.add_argument("--share", action="store_true", help="M2: send this member's decryption share")
+    parser.add_argument("--cheat", action="store_true", help="M2/A5: send d_i * g instead of d_i")
+    parser.add_argument("--check-share", action="store_true", help="M2: only verify the share, no opening")
     parser.add_argument("--shell", action="store_true", help="stay connected and type commands")
     args = parser.parse_args()
     validate_group()
@@ -195,6 +263,13 @@ def main() -> None:
                                     tamper=args.tamper)
             if args.replay:
                 member.replay_last()
+            if args.check_share:
+                commitments, *_ = member.get_vault_info()
+                member.check_share(commitments)
+            if args.open:
+                member.open_vault()
+            if args.share:
+                member.send_dec_share(cheat=args.cheat)
             if args.shell:
                 member.shell()
     except HandshakeError as exc:

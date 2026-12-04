@@ -1,4 +1,4 @@
-# Treasury Project — Design Sheet (Milestone 1)
+# Treasury Project — Design Sheet (Milestones 1–2)
 
 **GROUP** = `16001538-16002370-16003976-16004861`
 
@@ -33,6 +33,23 @@
 | request signature (ECDSA) | member | everyone | each request | public |
 | ledger | server appends | server | as requests arrive | stored by server |
 
+## Every value in the system (Milestone 2)
+
+| Value | Who chooses it | Who knows it | When created | Public / secret |
+|---|---|---|---|---|
+| vault secret `s ∈ Z_q` | founder | nobody after setup | treasury setup | secret, then **erased** |
+| polynomial `f`, `deg = t-1`, `f(0)=s` | founder | nobody after setup | treasury setup | secret, then erased |
+| share `s_i = f(i) mod q` | — (derived) | only member `M_i` | treasury setup | secret (`share.secret`) |
+| commitments `C_j = g^{a_j} mod p` | — (derived) | everyone | treasury setup | public, founder-signed (`commitments.json`) |
+| verification key `h_i = prod C_j^{i^j}` | — (derived) | everyone | on demand | public (`g^{s_i}`) |
+| vault value `m = g^u` | founder | nobody after setup | treasury setup | secret, then erased |
+| vault public key `h = g^s = C_0` | — (derived) | everyone | treasury setup | public |
+| ElGamal `c1 = g^r`, `c2 = m·h^r` | founder (`r`) | everyone (c1,c2); `r` erased | treasury setup | c1,c2 public (`vault.json`); `r` secret then erased |
+| encrypted vault file | founder | everyone (ciphertext) | treasury setup | AES-256-GCM under key from `m` (`vault.enc`) |
+| decryption share `d_i = c1^{s_i}` | member `M_i` | everyone | each opening | public |
+| share proof `(T1=g^w, T2=c1^w, z=w+e·s_i)` | member `M_i` | everyone | each opening | public; `w` secret & erased |
+| recovered `m`, opened file | — (derived by server) | server (at threshold) | each opening | written to `vault_opened.txt` |
+
 ## Group and hash (from the Overview)
 
 - `p` = RFC 3526 group 14 (2048-bit), `q = (p-1)/2` (prime), `g = 4` (order q).
@@ -66,12 +83,34 @@ checks the equation, accepts each `N` once.
 **Signed request:** member → server `{op, seq, body, sig_M(["request",GROUP,name,seq,op,body])}`
 → accepted iff signature verifies and `seq >` the member's last seq; appended to the ledger.
 
+## Message flow — Milestone 2
+
+**Treasury setup (founder, once):** pick `s`, build `f` with `f(0)=s`, give each
+`M_i` its `s_i=f(i)`, publish signed `C_j=g^{a_j}`, build the vault
+`c1=g^r, c2=m·h^r` (`h=g^s`, `m=g^u`), encrypt the file under a key from `m`, then
+erase `s, f, u, r`.
+
+**Share check (any member):** fetch signed `commitments.json`, verify the
+founder's signature, then check its own share: `g^{s_i} = prod C_j^{i^j} mod p`.
+
+**Open the vault (any `t` members):**
+1. one member sends a signed `open` request (resets the server's share set).
+2. each `M_i` sends `d_i = c1^{s_i}` with proof `(T1=g^w, T2=c1^w, z=w+e·s_i)`,
+   `e = H("dec", i, c1, h_i, d_i, T1, T2)`.
+3. server accepts `d_i` iff `g^z = T1·h_i^e` **and** `c1^z = T2·d_i^e mod p`.
+4. at `t` accepted shares over subset `S`:
+   `D = prod d_i^{λ_i}`, `m = c2·D^{-1}`, decrypt → `vault_opened.txt`.
+   Here `sum λ_i·s_i = f(0) = s`, so `D = c1^s = h^r` and `m` comes back — without
+   anyone rebuilding `s`.
+
 ## Attacks (one line each)
 
 | Attack | Mallory's goal | Weakness | Fix in the secure version |
 |---|---|---|---|
 | **A1** (mandatory) | MITM: read M1's traffic and login | `unsigned-handshake` — nobody signs X/Y | server/member sign `["hs-*", GROUP, name, X, Y]`; Mallory can't forge it, M1 rejects the handshake |
 | **A4** (bonus) | Log in as M1 by replaying an old login | `no-nonce` — `N` left out of `e` | `N` is inside `e=H("login",name,X_M,R,N)` and accepted only once, so an old `(R,z)` fails |
+| **A5** (mandatory) | A member breaks the opening unseen | `no-proof` — share sent with no proof, server skips the check; M3 sends `d_3·g` | each `d_i` carries a Chaum-Pedersen proof; the server rejects M3's forged share and opens with another member |
+| **A6** (bonus) | A wrong share breaks any opening it joins | `no-share-check` — founder hands M4 a wrong share, nobody verifies | every member checks `g^{s_i} = prod C_j^{i^j}` and complains before the opening |
 
 ## Things we can explain
 

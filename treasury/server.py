@@ -7,13 +7,16 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import login
+from cryptography.exceptions import InvalidTag
+
+from . import login, opening, sharing
 from .requests import check_request
 from .channel import ChannelError, HandshakeError, server_handshake
-from .config import DATA_DIR, HOST, SERVER_PORT, SOCKET_TIMEOUT_SECONDS, WEAKNESS_NAMES, validate_group
+from .config import (COMMITMENTS_FILE, DATA_DIR, HOST, SERVER_PORT, SOCKET_TIMEOUT_SECONDS,
+                     VAULT_ENC_FILE, VAULT_META_FILE, WEAKNESS_NAMES, validate_group)
 from .framing import ProtocolError
 from .group import G, P, from_hex, is_group_element, short, to_hex
-from .keys import load_identity, load_public_key_pem, sig_short
+from .keys import load_identity, load_public_key_pem, sig_short, verify
 from .logging_utils import get_logger
 
 
@@ -47,6 +50,27 @@ class TreasuryServer:
         self.used_nonces = set()         # every N is accepted only once
         self.ledger_file = self.folder / "ledger.json"
         self.ledger = json.loads(self.ledger_file.read_text()) if self.ledger_file.exists() else []
+        self.load_treasury()
+
+    # ---------- Milestone 2: treasury key ----------
+    def load_treasury(self) -> None:
+        """Load the founder's uploaded commitments + encrypted vault, if present."""
+        self.commit_signed = self.commitments = self.vault_c1 = self.vault_c2 = None
+        self.vault_enc = self.vault_t = self.vault_n = None
+        cp = self.folder / COMMITMENTS_FILE
+        if cp.exists():
+            self.commit_signed = json.loads(cp.read_text())
+            self.commitments = [from_hex(c) for c in self.commit_signed["commitments"]]
+            self.vault_t, self.vault_n = self.commit_signed["t"], self.commit_signed["n"]
+        vp = self.folder / VAULT_META_FILE
+        if vp.exists():
+            v = json.loads(vp.read_text())
+            self.vault_c1, self.vault_c2 = from_hex(v["c1"]), from_hex(v["c2"])
+        ep = self.folder / VAULT_ENC_FILE
+        if ep.exists():
+            self.vault_enc = ep.read_bytes()
+        self.opening_shares: dict[int, int] = {}   # accepted d_i, by member index
+        self.opening_log: list[str] = []
 
     # ---------- one member connection ----------
     def handle_connection(self, sock: socket.socket, address) -> None:
@@ -81,6 +105,9 @@ class TreasuryServer:
             "login-finish": self.op_login_finish,
             "login-nonce": self.op_login_nonce,
             "login-ni": self.op_login_ni,
+            "vault-info": self.op_vault_info,
+            "complaint": self.op_complaint,
+            "dec-share": self.op_dec_share,
         }.get(op)
         if handler is None:                  # everything else is a signed request
             handler = self.op_request
@@ -208,7 +235,78 @@ class TreasuryServer:
             self.ledger_file.write_text(json.dumps(self.ledger, indent=2))
         self.log.info("%s (%s): %s, added to ledger (entry %d)", what, sig_short(sig), reason,
                       len(self.ledger))
+        if op == "open":                                 # a signed request to open the vault
+            with self.lock:
+                self.opening_shares = {}
+            self.log.info("vault opening started by %s (need %s shares)", s.member, self.vault_t)
         return {"ok": True, "status": f"added to ledger as entry {len(self.ledger)}"}
+
+    # ---------- Milestone 2: share check and vault opening ----------
+    def op_vault_info(self, s: Session, msg: dict) -> dict:
+        """Give the member the signed commitments and the vault's c1, c2."""
+        if not s.logged_in:
+            return {"ok": False, "error": "log in first"}
+        if self.commit_signed is None or self.vault_c1 is None:
+            return {"ok": False, "error": "no vault set up yet (run the founder)"}
+        return {"ok": True, "commitments": self.commit_signed, "c1": to_hex(self.vault_c1),
+                "c2": to_hex(self.vault_c2)}
+
+    def op_complaint(self, s: Session, msg: dict) -> dict:
+        """A member whose share check failed refuses to take part (A6)."""
+        self.log.warning("complaint from %s: %s", s.member, msg.get("reason", "share check failed"))
+        return {"ok": True, "status": "complaint logged"}
+
+    def member_index(self, name: str) -> int:
+        return int(name[1:])
+
+    def op_dec_share(self, s: Session, msg: dict) -> dict:
+        if not s.logged_in:
+            return {"ok": False, "error": "log in first"}
+        if self.commitments is None or self.vault_c1 is None:
+            return {"ok": False, "error": "no vault set up yet"}
+        i = self.member_index(s.member)
+        d_i = from_hex(msg["d"])
+        h_i = sharing.verification_key(i, self.commitments)
+        proof = None
+        if msg.get("proof") is not None:
+            pr = msg["proof"]
+            proof = {"T1": from_hex(pr["T1"]), "T2": from_hex(pr["T2"]), "z": from_hex(pr["z"])}
+
+        if "no-proof" in self.weak:
+            self.log.warning("dec share from %s: d=%s WEAK no-proof: NOT verifying the proof",
+                             s.member, short(d_i))
+            accepted, reason = True, "no proof checked (weak)"
+        else:
+            accepted, reason = opening.verify_decryption_share(d_i, proof, i, self.vault_c1, h_i)
+            self.log.info("dec share from %s: d=%s %s", s.member, short(d_i), reason)
+        if not accepted:
+            return {"ok": False, "error": f"decryption share rejected: {reason}"}
+
+        with self.lock:
+            self.opening_shares[i] = d_i
+            have, need = len(self.opening_shares), self.vault_t
+            ready = have >= need and self.vault_enc is not None
+            subset = dict(list(self.opening_shares.items())[:need]) if ready else None
+        self.log.info("dec share from %s accepted (%d/%d)", s.member, have, need)
+        if not ready:
+            return {"ok": True, "status": f"share accepted ({have}/{need})"}
+        return self.finish_opening(subset)
+
+    def finish_opening(self, subset: dict[int, int]) -> dict:
+        m = opening.combine_decryption_shares(subset, self.vault_c2)
+        self.log.info("combining shares from members %s: recovered m=%s", sorted(subset), short(m))
+        try:
+            plaintext = opening.decrypt_vault(m, self.vault_enc)
+        except InvalidTag:
+            self.log.warning("vault did NOT open: AES-GCM failed (a share was wrong; "
+                             "cannot tell which member cheated)")
+            return {"ok": False, "error": "vault did not open (wrong combined key)"}
+        out = self.folder / "vault_opened.txt"
+        out.write_bytes(plaintext)
+        preview = plaintext.decode(errors="replace").splitlines()[0] if plaintext else ""
+        self.log.info("vault OPENED with members %s -> %s (\"%s...\")", sorted(subset), out, preview[:40])
+        return {"ok": True, "status": "vault opened", "members": sorted(subset),
+                "preview": preview[:80]}
 
     # ---------- accept loop ----------
     def serve(self, host: str, port: int) -> None:

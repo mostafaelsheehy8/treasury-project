@@ -19,7 +19,12 @@ Treasury Student Starter Project.
   non-interactive), and signed requests.
 - Mandatory attack **A1** (unsigned handshake) and bonus attack **A4** (replayed
   login) are implemented, each in a weak and a secure run.
-- Milestones 2 and 3 are not implemented yet.
+- **Milestone 2 — the treasury key: complete.** Shamir 3-of-5 secret sharing with
+  Feldman commitments, an ElGamal vault, and verifiable decryption shares
+  (Chaum-Pedersen) that let any 3 members open the vault without ever rebuilding
+  the secret. Mandatory attack **A5** (cheating member) is implemented, weak and
+  secure; **A6** (wrong share, `--weak no-share-check`) is also available.
+- Milestone 3 is not implemented yet.
 
 ## Requirements
 
@@ -168,6 +173,111 @@ login, then replays it while M1 is off.
 (so Mallory can still connect) — **without** `no-nonce` — and run the A4 replay
 again. It fails: `proof does not verify`, because `N` is back in the hash.
 
+## Milestone 2 — the treasury key
+
+The founder picks a random secret `s`, splits it `3-of-5` with a Shamir
+polynomial `f` (`f(0)=s`), hands each member `M_i` its own share `s_i = f(i)`,
+and uploads **signed** Feldman commitments `C_j = g^{a_j}` plus an ElGamal vault
+`c1 = g^r`, `c2 = m·h^r` (with `h = g^s`, `m = g^u`). The vault file is encrypted
+with AES-256-GCM under a key derived from `m`. The founder then **erases**
+`s`, the polynomial, `u` and `r`: the secret lives nowhere.
+
+The vault is already created by the `founder` command in **Fresh start** above
+(default `--t 3 --n 5`, sample note). Use `--vault-file <path>` to encrypt your
+own file.
+
+Any member can check the commitments are the founder's and that its own share
+fits (`g^{s_i} = prod C_j^{i^j}`):
+
+```powershell
+.venv\Scripts\python.exe -m treasury.member --name M1 --check-share
+```
+
+**Open the vault (any 3 members).** One member starts the open, each sends a
+verifiable decryption share `d_i = c1^{s_i}` with a Chaum-Pedersen proof. At 3
+valid shares the server combines them (Lagrange at 0), recovers `m`, and
+decrypts the file to `runtime/data/server/vault_opened.txt`:
+
+Terminal 1 — server:
+
+```powershell
+.venv\Scripts\python.exe -m treasury.server
+```
+
+Terminal 2 — three members send their shares (any 3 of the 5 work):
+
+```powershell
+.venv\Scripts\python.exe -m treasury.member --name M1 --open --share
+```
+```powershell
+.venv\Scripts\python.exe -m treasury.member --name M3 --share
+```
+```powershell
+.venv\Scripts\python.exe -m treasury.member --name M5 --share
+```
+
+Two members only reach 2/3 and the vault stays closed.
+
+## Attack A5 — cheating member (mandatory)
+
+A member sends a wrong decryption share (`d_3 · g` instead of `d_3`). With
+proofs on, the server catches it; without them, the vault silently fails and
+nobody can tell who cheated.
+
+**Weak (`--weak no-proof`): vault does NOT open, culprit unknown.**
+
+```powershell
+.venv\Scripts\python.exe -m treasury.server --weak no-proof
+```
+```powershell
+.venv\Scripts\python.exe -m treasury.member --name M1 --weak no-proof --open --share
+```
+```powershell
+.venv\Scripts\python.exe -m treasury.member --name M3 --weak no-proof --share --cheat
+```
+```powershell
+.venv\Scripts\python.exe -m treasury.member --name M5 --weak no-proof --share
+```
+
+Server log: `vault did NOT open: AES-GCM failed (a share was wrong; cannot tell
+which member cheated)`.
+
+**Secure: M3 is rejected, the vault opens with another member.**
+
+```powershell
+.venv\Scripts\python.exe -m treasury.server
+```
+```powershell
+.venv\Scripts\python.exe -m treasury.member --name M1 --open --share
+```
+```powershell
+.venv\Scripts\python.exe -m treasury.member --name M3 --share --cheat
+```
+```powershell
+.venv\Scripts\python.exe -m treasury.member --name M5 --share
+```
+```powershell
+.venv\Scripts\python.exe -m treasury.member --name M2 --share
+```
+
+M3's share logs `proof FAILED` and is refused; M1, M5, M2 are accepted and the
+vault opens (`vault OPENED with members [1, 2, 5]`).
+
+## Attack A6 — wrong share (bonus)
+
+With `--weak no-share-check` the founder hands **M4** a wrong share and no one
+verifies it. M4's share then breaks any opening it joins, undetected. Create the
+setup with the weakness and check shares:
+
+```powershell
+.venv\Scripts\python.exe -m treasury.founder --weak no-share-check
+```
+```powershell
+.venv\Scripts\python.exe -m treasury.member --name M4 --check-share
+```
+
+Secure: `founder` without the flag; `--check-share` passes for every member.
+
 ## Wireshark captures
 
 Capture on the loopback interface with filter
@@ -199,11 +309,12 @@ same run with each capture.
 
 ## Project layout
 
-Implemented this milestone: `keys.py` (own P-256 keys + ECDSA),
-`certificates.py`, `founder.py`, `group.py` (RFC 3526 group 14 p/q/g + hash H),
-`channel.py` (handshake + AES-GCM), `login.py`, `requests.py`, `server.py`,
-`member.py`, `mallory.py`. `sharing.py` / `opening.py` / `voting.py` stay as
-TODOs for Milestones 2–3.
+M1: `keys.py` (own P-256 keys + ECDSA), `certificates.py`, `group.py`
+(RFC 3526 group 14 p/q/g + hash H), `channel.py` (handshake + AES-GCM),
+`login.py`, `requests.py`, `mallory.py`. M2: `sharing.py` (Shamir + Feldman),
+`opening.py` (vault + Chaum-Pedersen decryption shares), and the treasury part of
+`founder.py`. Shared: `server.py`, `member.py`. `voting.py` stays a TODO for
+Milestone 3.
 
 ## Rules we follow
 
