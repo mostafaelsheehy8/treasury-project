@@ -105,6 +105,15 @@ erase `s, f, u, r`.
 **Share check (any member):** fetch signed `commitments.json`, verify the
 founder's signature, then check its own share: `g^{s_i} = prod C_j^{i^j} mod p`.
 
+**Why this works (Shamir + Feldman):** The secret `s` is the value at `x = 0` of a
+random polynomial `f` of degree `t-1`, and each member `M_i` gets one point on it,
+`s_i = f(i)`. With `t = 3`, three points determine the curve and so `s`, while two
+points fit a curve for any `s`, so two shares alone reveal nothing. The founder
+also publishes signed commitments `C_j = g^{a_j}`. They hide the coefficients
+because discrete log is hard, but they let `M_i` compute
+`h_i = C_0·C_1^i·C_2^{i^2} = g^{f(i)}` and check that `g^{s_i} = h_i`. If the check
+fails, the share is wrong, so `M_i` complains and refuses to take part.
+
 **Open the vault (any `t` members):**
 1. one member sends a signed `open` request (resets the server's share set).
 2. each `M_i` sends `d_i = c1^{s_i}` with proof `(T1=g^w, T2=c1^w, z=w+e·s_i)`,
