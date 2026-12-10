@@ -1,0 +1,21 @@
+M1       03:00:22  connected to 127.0.0.1:6000 with WEAK ['unsigned-handshake']
+M1       03:00:22  handshake 1/3 sent: cert M1, X=fdcb3ad5
+M1       03:00:22  handshake 2/3 from server: certificate OK (group 16001538-16002370-16003976-16004861, name server, expires 2026-12-31), founder signature OK, Y=0ab472f5; WEAK unsigned-handshake: server signature NOT checked
+M1       03:00:22  handshake 3/3 sent: no signature (WEAK)
+M1       03:00:22  session keys derived (HKDF, X=fdcb3ad5 Y=0ab472f5); channel AES-256-GCM
+M1       03:00:22  sent frame 0 to server: {"X_M": "177680a2...", "op": "register"}
+M1       03:00:22  received frame 0 from server: {"ok": true, "status": "already ..."}
+M1       03:00:22  register X_M=177680a2: already registered
+M1       03:00:22  sent frame 1 to server: {"R": "84e3ca18...", "op": "login-start"}
+M1       03:00:22  received frame 1 from server: {"e": "8ff57b9a...", "ok": true}
+M1       03:00:22  sent frame 2 to server: {"op": "login-finish", "z": "249436fd..."}
+M1       03:00:22  received frame 2 from server: {"ok": true, "status": "logged i..."}
+M1       03:00:22  interactive login: R=84e3ca18 e=8ff57b9a z=249436fd -> logged in (interactive)
+M1       03:00:22  sent frame 3 to server: {"op": "login-nonce"}
+M1       03:00:22  received frame 3 from server: {"N": "c36a73da...", "ok": true}
+M1       03:00:22  sent frame 4 to server: {"R": "15dbd8d4...", "op": "login-ni", "z": "20fa96e5..."}
+M1       03:00:22  received frame 4 from server: {"ok": true, "status": "logged i..."}
+M1       03:00:22  non-interactive login: N=c36a73da R=15dbd8d4 e=H(login,M1,X_M,R,N)=da077955 z=20fa96e5 -> logged in (non-interactive)
+M1       03:00:22  sent frame 5 to server: {"body": {"amount": 50, "reason": "pizza"}, "op": "spend", "seq": 13, "sig": "30460221..."}
+M1       03:00:22  received frame 5 from server: {"error": "signatur...", "ok": false}
+M1       03:00:22  request seq 13 spend {"amount": 50, "reason": "pizza"} (r=b9be9355): REJECTED: signature INVALID

@@ -1,0 +1,19 @@
+mallory  03:00:20  attack A1, member M1, weaknesses ['unsigned-handshake']
+mallory  03:00:20  A1 proxy listening on 127.0.0.1:6000 -> server 127.0.0.1:5050 (weak)
+mallory  03:00:22  member M1 connected: X=fdcb3ad5, cert M1
+mallory  03:00:22  Mallory<->server channel up: X=b4912382 Y=32ff5229
+mallory  03:00:22  MITM established: Mallory reads everything between M1 and the server
+mallory  03:00:22  SAW member->server: {"X_M": "177680a2...", "op": "register"}
+mallory  03:00:22  SAW server->member: {"ok": true, "status": "already ..."}
+mallory  03:00:22  SAW member->server: {"R": "84e3ca18...", "op": "login-start"}
+mallory  03:00:22  SAW server->member: {"e": "8ff57b9a...", "ok": true}
+mallory  03:00:22  SAW member->server: {"op": "login-finish", "z": "249436fd..."}
+mallory  03:00:22  SAW server->member: {"ok": true, "status": "logged i..."}
+mallory  03:00:22  SAW member->server: {"op": "login-nonce"}
+mallory  03:00:22  SAW server->member: {"N": "c36a73da...", "ok": true}
+mallory  03:00:22  SAW member->server: {"R": "15dbd8d4...", "op": "login-ni", "z": "20fa96e5..."}
+mallory  03:00:22  RECORDED M1's non-interactive login (R=15dbd8d4): saved for an A4 replay
+mallory  03:00:22  SAW server->member: {"ok": true, "status": "logged i..."}
+mallory  03:00:22  SAW member->server: {"body": {"amount": 50, "reason": "pizza"}, "op": "spend", "seq": 13, "sig": "30460221..."}
+mallory  03:00:22  TAMPER: changing spend amount 50 -> 999999 (signature unchanged)
+mallory  03:00:22  SAW server->member: {"error": "signatur...", "ok": false}

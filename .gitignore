@@ -8,3 +8,7 @@ runtime/
 *.secret
 *.share
 *.pcapng
+
+# but DO keep the submission captures and their matching logs
+!captures/*.pcapng
+!captures/logs/**/*.log

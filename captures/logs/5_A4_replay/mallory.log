@@ -1,0 +1,21 @@
+mallory  03:01:23  attack A1, member M1, weaknesses ['unsigned-handshake']
+mallory  03:01:23  A1 proxy listening on 127.0.0.1:6000 -> server 127.0.0.1:5050 (weak)
+mallory  03:01:25  member M1 connected: X=d57bc07d, cert M1
+mallory  03:01:25  Mallory<->server channel up: X=d5356433 Y=2f3e5328
+mallory  03:01:25  MITM established: Mallory reads everything between M1 and the server
+mallory  03:01:25  SAW member->server: {"X_M": "177680a2...", "op": "register"}
+mallory  03:01:25  SAW server->member: {"ok": true, "status": "already ..."}
+mallory  03:01:25  SAW member->server: {"op": "login-nonce"}
+mallory  03:01:25  SAW server->member: {"N": "1a88e9ed...", "ok": true}
+mallory  03:01:25  SAW member->server: {"R": "5465eee5...", "op": "login-ni", "z": "2b6c6ecc..."}
+mallory  03:01:25  RECORDED M1's non-interactive login (R=5465eee5): saved for an A4 replay
+mallory  03:01:26  SAW server->member: {"ok": true, "status": "logged i..."}
+mallory  03:01:31  attack A4, member M1, weaknesses ['unsigned-handshake']
+mallory  03:01:31  A4 replay as M1 while M1 is NOT running; using recorded R=5465eee5
+mallory  03:01:31  Mallory<->server channel up: X=434a703f Y=16d612c2
+mallory  03:01:31  sent frame 0 to server: {"op": "login-nonce"}
+mallory  03:01:31  received frame 0 from server: {"N": "de0a9a7f...", "ok": true}
+mallory  03:01:31  server sent a fresh N=de0a9a7f; replaying the OLD (R, z) regardless
+mallory  03:01:31  sent frame 1 to server: {"R": "5465eee5...", "op": "login-ni", "z": "2b6c6ecc..."}
+mallory  03:01:32  received frame 1 from server: {"ok": true, "status": "logged i..."}
+mallory  03:01:32  A4 SUCCESS: logged in as M1 with a REPLAYED login (logged in (non-interactive))

@@ -1,0 +1,9 @@
+mallory  03:02:25  attack A1, member M1, weaknesses ['unsigned-handshake']
+mallory  03:02:25  A1 proxy listening on 127.0.0.1:6000 -> server 127.0.0.1:5050 (weak)
+mallory  03:02:27  member M1 connected: X=4d0cdfa4, cert M1
+mallory  03:02:27  Mallory<->server channel up: X=c20febc1 Y=4f7d15b2
+mallory  03:02:27  MITM established: Mallory reads everything between M1 and the server
+mallory  03:02:27  SAW member->server: {"X_M": "177680a2...", "op": "register"}
+mallory  03:02:27  REPLAY-FRAME: resending the same encrypted frame (counter 0) to the server
+mallory  03:02:27  SAW server->member: {"ok": true, "status": "already ..."}
+mallory  03:02:27  SAW member->server: {"R": "5be54fda...", "op": "login-start"}

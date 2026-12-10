@@ -1,0 +1,9 @@
+server   03:02:23  listening on 127.0.0.1:5050 with WEAK ['unsigned-handshake']
+server   03:02:27  handshake 1/3 from M1: certificate OK (group 16001538-16002370-16003976-16004861, name M1, expires 2026-12-31), founder signature OK, X=c20febc1
+server   03:02:27  handshake 2/3 sent to M1: Y=4f7d15b2, no signature (WEAK unsigned-handshake)
+server   03:02:27  handshake 3/3 from M1: WEAK unsigned-handshake: member signature NOT checked
+server   03:02:27  session keys derived for M1 (X=c20febc1 Y=4f7d15b2); channel AES-256-GCM
+server   03:02:27  received frame 0 from M1: {"X_M": "177680a2...", "op": "register"}
+server   03:02:27  register M1: X_M=177680a2 already registered
+server   03:02:27  sent frame 0 to M1: {"ok": true, "status": "already ..."}
+server   03:02:27  frame from M1 REJECTED: nonce counter 0, expected 1 (replayed or skipped frame); connection closed
