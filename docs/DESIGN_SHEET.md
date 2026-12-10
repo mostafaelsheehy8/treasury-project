@@ -1,4 +1,4 @@
-# Treasury Project — Design Sheet (Milestones 1–2)
+# Treasury Project — Design Sheet (Milestones 1–3)
 
 **GROUP** = `16001538-16002370-16003976-16004861`
 
@@ -49,6 +49,18 @@
 | decryption share `d_i = c1^{s_i}` | member `M_i` | everyone | each opening | public |
 | share proof `(T1=g^w, T2=c1^w, z=w+e·s_i)` | member `M_i` | everyone | each opening | public; `w` secret & erased |
 | recovered `m`, opened file | — (derived by server) | server (at threshold) | each opening | written to `vault_opened.txt` |
+
+## Every value in the system (Milestone 3)
+
+| Value | Who chooses it | Who knows it | When created | Public / secret |
+|---|---|---|---|---|
+| vote `v ∈ {0,1}` | each member | only that member | each vote | secret (never revealed) |
+| ballot randomness `r` | member | that member | each ballot | secret, then erased |
+| ballot `c1 = g^r`, `c2 = g^v·h^r` | — (derived) | everyone | each ballot | public (encrypted under `h`) |
+| ballot signature | member | everyone | each ballot | public (binds ballot to its member) |
+| aggregate `C1 = prod c1`, `C2 = prod c2` | — (server) | everyone | at tally | public, = ElGamal of `g^{Σv}` |
+| tally decryption share `D_i = C1^{s_i}` + proof | member `M_i` | everyone | at tally | public |
+| total `Σv` (yes count) | — (derived) | everyone | at tally | public (only the total, not who) |
 
 ## Group and hash (from the Overview)
 
@@ -103,6 +115,22 @@ founder's signature, then check its own share: `g^{s_i} = prod C_j^{i^j} mod p`.
    Here `sum λ_i·s_i = f(0) = s`, so `D = c1^s = h^r` and `m` comes back — without
    anyone rebuilding `s`.
 
+## Message flow — Milestone 3
+
+**Cast a ballot:** member encrypts `v ∈ {0,1}` as `c1=g^r`, `c2=g^v·h^r`
+(`h = C_0`), signs `["ballot", GROUP, name, number, c1, c2]`, sends
+`{op:"ballot", name, vote_number, c1, c2, sig}`. Server checks the signature,
+that `name` is the session's member, and one ballot per member.
+
+**Tally (any `t` members):**
+1. one member sends a signed `tally` request → server aggregates
+   `C1 = prod c1`, `C2 = prod c2` over all ballots.
+2. each `M_i` fetches `(C1, C2)` (`tally-info`) and sends `D_i = C1^{s_i}` with
+   the same Chaum-Pedersen proof as the vault (base `C1` instead of the vault's
+   `c1`).
+3. at `t` accepted shares: `M = C2 · (prod D_i^{λ_i})^{-1} = g^{Σv}`; the server
+   reads `Σv` by a small search over `0..#ballots`. Only the total appears.
+
 ## Attacks (one line each)
 
 | Attack | Mallory's goal | Weakness | Fix in the secure version |
@@ -111,6 +139,7 @@ founder's signature, then check its own share: `g^{s_i} = prod C_j^{i^j} mod p`.
 | **A4** (bonus) | Log in as M1 by replaying an old login | `no-nonce` — `N` left out of `e` | `N` is inside `e=H("login",name,X_M,R,N)` and accepted only once, so an old `(R,z)` fails |
 | **A5** (mandatory) | A member breaks the opening unseen | `no-proof` — share sent with no proof, server skips the check; M3 sends `d_3·g` | each `d_i` carries a Chaum-Pedersen proof; the server rejects M3's forged share and opens with another member |
 | **A6** (bonus) | A wrong share breaks any opening it joins | `no-share-check` — founder hands M4 a wrong share, nobody verifies | every member checks `g^{s_i} = prod C_j^{i^j}` and complains before the opening |
+| **A7** (bonus) | Stuff a ballot in another member's name | `unsigned-ballots` — ballots unsigned, server trusts the name in the message | each ballot is signed and the server checks `name == session member`, one per member; a forged ballot is rejected |
 
 ## Things we can explain
 
@@ -120,3 +149,11 @@ founder's signature, then check its own share: `g^{s_i} = prod C_j^{i^j} mod p`.
 - **Login leaks nothing about `x_M`:** anyone can build a valid transcript
   `(R,e,z)` by choosing `z,e` and setting `R=g^z·X_M^{-e}`, so `(R,e,z)` carries
   no information about `x_M`.
+- **Vote privacy (M3):** ballots are only ever combined as a product, and the
+  threshold decryption reveals `g^{Σv}` — the total — not any single `c2`. No
+  coalition below `t` can decrypt, and `t` members learn only the total, so an
+  individual vote is never exposed.
+- **Known limit (M3):** the server cannot see that an encrypted ballot is really
+  `0/1`, so a dishonest member could encode a larger `v`. The signature stops
+  *ballot stuffing* (A7); a range (OR) proof that `v ∈ {0,1}` would close the
+  remaining gap and is a natural next bonus.

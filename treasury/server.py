@@ -9,10 +9,10 @@ from pathlib import Path
 
 from cryptography.exceptions import InvalidTag
 
-from . import login, opening, sharing
+from . import login, opening, sharing, voting
 from .requests import check_request
 from .channel import ChannelError, HandshakeError, server_handshake
-from .config import (COMMITMENTS_FILE, DATA_DIR, HOST, SERVER_PORT, SOCKET_TIMEOUT_SECONDS,
+from .config import (COMMITMENTS_FILE, DATA_DIR, GROUP, HOST, SERVER_PORT, SOCKET_TIMEOUT_SECONDS,
                      VAULT_ENC_FILE, VAULT_META_FILE, WEAKNESS_NAMES, validate_group)
 from .framing import ProtocolError
 from .group import G, P, from_hex, is_group_element, short, to_hex
@@ -71,6 +71,11 @@ class TreasuryServer:
             self.vault_enc = ep.read_bytes()
         self.opening_shares: dict[int, int] = {}   # accepted d_i, by member index
         self.opening_log: list[str] = []
+        # Milestone 3: private vote
+        self.ballots: dict[str, tuple[int, int]] = {}   # member name -> (c1, c2)
+        self.tally_c1 = self.tally_c2 = None            # the aggregated ciphertext
+        self.tally_count = 0                            # how many ballots were aggregated
+        self.tally_shares: dict[int, int] = {}          # accepted D_i, by member index
 
     # ---------- one member connection ----------
     def handle_connection(self, sock: socket.socket, address) -> None:
@@ -108,6 +113,9 @@ class TreasuryServer:
             "vault-info": self.op_vault_info,
             "complaint": self.op_complaint,
             "dec-share": self.op_dec_share,
+            "ballot": self.op_ballot,
+            "tally-info": self.op_tally_info,
+            "tally-share": self.op_tally_share,
         }.get(op)
         if handler is None:                  # everything else is a signed request
             handler = self.op_request
@@ -239,6 +247,16 @@ class TreasuryServer:
             with self.lock:
                 self.opening_shares = {}
             self.log.info("vault opening started by %s (need %s shares)", s.member, self.vault_t)
+        if op == "tally":                                # a signed request to count the vote
+            with self.lock:
+                items = sorted(self.ballots.items())
+                self.tally_c1, self.tally_c2 = voting.aggregate_ballots([v for _, v in items])
+                self.tally_count = len(items)
+                self.tally_shares = {}
+            self.log.info("tally started by %s: aggregated %d ballot(s) from %s -> C1=%s C2=%s "
+                          "(need %s shares)", s.member, self.tally_count,
+                          [n for n, _ in items], short(self.tally_c1), short(self.tally_c2),
+                          self.vault_t)
         return {"ok": True, "status": f"added to ledger as entry {len(self.ledger)}"}
 
     # ---------- Milestone 2: share check and vault opening ----------
@@ -307,6 +325,97 @@ class TreasuryServer:
         self.log.info("vault OPENED with members %s -> %s (\"%s...\")", sorted(subset), out, preview[:40])
         return {"ok": True, "status": "vault opened", "members": sorted(subset),
                 "preview": preview[:80]}
+
+    # ---------- Milestone 3: private vote ----------
+    def op_ballot(self, s: Session, msg: dict) -> dict:
+        """Store one encrypted, signed ballot per member (A7: skip the check)."""
+        if not s.logged_in:
+            return {"ok": False, "error": "log in first"}
+        if self.commitments is None:
+            return {"ok": False, "error": "no treasury key set up yet (run the founder)"}
+        name = msg.get("name")
+        vote_number = msg.get("vote_number")
+        c1, c2 = from_hex(msg["c1"]), from_hex(msg["c2"])
+        sig = msg.get("sig")
+        if "unsigned-ballots" in self.weak:
+            self.log.warning("ballot for %s from session %s: WEAK unsigned-ballots: "
+                             "NOT checking the signature or who sent it", name, s.member)
+        else:
+            if name != s.member:
+                self.log.warning("ballot names %s but the session is %s, rejected", name, s.member)
+                return {"ok": False, "error": "a member may only cast their own ballot"}
+            member_pub = load_public_key_pem(s.cert["public_key"])
+            ok, reason = voting.verify_ballot(verify, member_pub, GROUP,
+                                              name, vote_number, c1, c2, sig)
+            if not ok:
+                self.log.warning("ballot from %s (%s): %s, rejected", name, sig_short(sig or ""), reason)
+                return {"ok": False, "error": reason}
+        with self.lock:
+            if name in self.ballots:
+                self.log.warning("ballot from %s: a ballot is already recorded, rejected (one per member)",
+                                 name)
+                return {"ok": False, "error": "one ballot per member"}
+            self.ballots[name] = (c1, c2)
+            count = len(self.ballots)
+        self.log.info("ballot from %s recorded (c1=%s c2=%s); %d ballot(s) so far",
+                      name, short(c1), short(c2), count)
+        return {"ok": True, "status": f"ballot recorded ({count} so far)"}
+
+    def op_tally_info(self, s: Session, msg: dict) -> dict:
+        """Give the aggregated ciphertext (C1, C2) so members can decrypt the total."""
+        if not s.logged_in:
+            return {"ok": False, "error": "log in first"}
+        if self.tally_c1 is None:
+            return {"ok": False, "error": "no tally started yet (send a signed 'tally' request)"}
+        return {"ok": True, "C1": to_hex(self.tally_c1), "C2": to_hex(self.tally_c2),
+                "count": self.tally_count}
+
+    def op_tally_share(self, s: Session, msg: dict) -> dict:
+        """A verifiable decryption share of the aggregate C1 (same proof as the vault)."""
+        if not s.logged_in:
+            return {"ok": False, "error": "log in first"}
+        if self.tally_c1 is None:
+            return {"ok": False, "error": "no tally started yet"}
+        i = self.member_index(s.member)
+        d_i = from_hex(msg["d"])
+        h_i = sharing.verification_key(i, self.commitments)
+        proof = None
+        if msg.get("proof") is not None:
+            pr = msg["proof"]
+            proof = {"T1": from_hex(pr["T1"]), "T2": from_hex(pr["T2"]), "z": from_hex(pr["z"])}
+        if "no-proof" in self.weak:
+            self.log.warning("tally share from %s: d=%s WEAK no-proof: NOT verifying", s.member, short(d_i))
+            accepted, reason = True, "no proof checked (weak)"
+        else:
+            accepted, reason = opening.verify_decryption_share(d_i, proof, i, self.tally_c1, h_i)
+            self.log.info("tally share from %s: d=%s %s", s.member, short(d_i), reason)
+        if not accepted:
+            return {"ok": False, "error": f"tally share rejected: {reason}"}
+        with self.lock:
+            self.tally_shares[i] = d_i
+            have, need = len(self.tally_shares), self.vault_t
+            ready = have >= need
+            subset = dict(list(self.tally_shares.items())[:need]) if ready else None
+        self.log.info("tally share from %s accepted (%d/%d)", s.member, have, need)
+        if not ready:
+            return {"ok": True, "status": f"tally share accepted ({have}/{need})"}
+        return self.finish_tally(subset)
+
+    def finish_tally(self, subset: dict[int, int]) -> dict:
+        M = opening.combine_decryption_shares(subset, self.tally_c2)
+        try:
+            total = voting.tally_from_value(M, self.tally_count)
+        except ValueError:
+            self.log.warning("tally FAILED: g^{sum v} not in range (a ballot was not 0/1 or a share wrong)")
+            return {"ok": False, "error": "tally did not decrypt"}
+        no_votes = self.tally_count - total
+        out = self.folder / "tally_result.txt"
+        out.write_text(f"ballots={self.tally_count} yes={total} no={no_votes}\n")
+        self.log.info("tally DECRYPTED with members %s: %d ballot(s), YES=%d NO=%d -> %s",
+                      sorted(subset), self.tally_count, total, no_votes,
+                      "PASSED" if total * 2 > self.tally_count else "did not pass")
+        return {"ok": True, "status": "tally decrypted", "members": sorted(subset),
+                "ballots": self.tally_count, "yes": total, "no": no_votes}
 
     # ---------- accept loop ----------
     def serve(self, host: str, port: int) -> None:

@@ -24,7 +24,10 @@ Treasury Student Starter Project.
   (Chaum-Pedersen) that let any 3 members open the vault without ever rebuilding
   the secret. Mandatory attack **A5** (cheating member) is implemented, weak and
   secure; **A6** (wrong share, `--weak no-share-check`) is also available.
-- Milestone 3 is not implemented yet.
+- **Milestone 3 — private spending vote: complete.** Secret yes/no ballots
+  (exponential ElGamal under the treasury key), aggregated without opening any
+  single ballot, then threshold-decrypted to reveal only the total. Bonus attack
+  **A7** (`--weak unsigned-ballots`) is implemented, weak and secure.
 
 ## Requirements
 
@@ -278,6 +281,69 @@ setup with the weakness and check shares:
 
 Secure: `founder` without the flag; `--check-share` passes for every member.
 
+## Milestone 3 — private spending vote
+
+Each member casts a secret yes/no ballot, encrypted as `c1 = g^r`,
+`c2 = g^v·h^r` (`v ∈ {0,1}`, `h` = the treasury key `C_0`) and **signed**. The
+server multiplies the ballots componentwise into one ciphertext
+`C1 = g^{Σr}`, `C2 = g^{Σv}·h^{Σr}` **without opening any single ballot**, then
+any 3 members threshold-decrypt it (the same proofs as the vault) to recover
+`g^{Σv}` — only the **total** is revealed, never who voted what.
+
+Needs the treasury key from **Fresh start** above (`founder`). Server in
+terminal 1 (`treasury.server`), then each member votes:
+
+```powershell
+.venv\Scripts\python.exe -m treasury.member --name M1 --vote yes
+```
+```powershell
+.venv\Scripts\python.exe -m treasury.member --name M2 --vote no
+```
+```powershell
+.venv\Scripts\python.exe -m treasury.member --name M3 --vote yes
+```
+```powershell
+.venv\Scripts\python.exe -m treasury.member --name M4 --vote yes
+```
+```powershell
+.venv\Scripts\python.exe -m treasury.member --name M5 --vote no
+```
+
+Then one member aggregates and three send their decryption shares:
+
+```powershell
+.venv\Scripts\python.exe -m treasury.member --name M1 --tally --tally-share
+```
+```powershell
+.venv\Scripts\python.exe -m treasury.member --name M3 --tally-share
+```
+```powershell
+.venv\Scripts\python.exe -m treasury.member --name M5 --tally-share
+```
+
+The result (`YES=3 NO=2`) is logged and written to
+`runtime/data/server/tally_result.txt`. Restart the server for a fresh vote.
+
+## Attack A7 — unsigned ballots (bonus)
+
+Without signatures, anyone who can reach the server can stuff a ballot in
+another member's name and swing the vote.
+
+**Weak (`--weak unsigned-ballots`): M1 casts a ballot as M2 — accepted.**
+
+```powershell
+.venv\Scripts\python.exe -m treasury.server --weak unsigned-ballots
+```
+```powershell
+.venv\Scripts\python.exe -m treasury.member --name M1 --weak unsigned-ballots --stuff-vote yes --stuff-as M2
+```
+
+Server log: `ballot from M2 recorded` (the forged ballot counts).
+
+**Secure: the same attempt is rejected.** Run the server with no flag and repeat
+the `--stuff-vote` command (without `--weak`): `ballot names M2 but the session
+is M1, rejected` — the ballot must carry M2's signature, which M1 cannot forge.
+
 ## Wireshark captures
 
 Capture on the loopback interface with filter
@@ -313,8 +379,8 @@ M1: `keys.py` (own P-256 keys + ECDSA), `certificates.py`, `group.py`
 (RFC 3526 group 14 p/q/g + hash H), `channel.py` (handshake + AES-GCM),
 `login.py`, `requests.py`, `mallory.py`. M2: `sharing.py` (Shamir + Feldman),
 `opening.py` (vault + Chaum-Pedersen decryption shares), and the treasury part of
-`founder.py`. Shared: `server.py`, `member.py`. `voting.py` stays a TODO for
-Milestone 3.
+`founder.py`. M3: `voting.py` (ElGamal ballots, aggregate, threshold tally).
+Shared: `server.py`, `member.py`.
 
 ## Rules we follow
 

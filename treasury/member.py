@@ -4,13 +4,13 @@ import json
 import socket
 from pathlib import Path
 
-from . import login, opening, sharing
+from . import login, opening, sharing, voting
 from .channel import ChannelError, HandshakeError, member_handshake
 from .config import (GROUP, DATA_DIR, HOST, SERVER_PORT, SHARE_FILE, SOCKET_TIMEOUT_SECONDS,
                      WEAKNESS_NAMES, validate_group)
 from .framing import ProtocolError
 from .group import G, P, from_hex, short, to_hex
-from .keys import load_identity, sig_short, verify
+from .keys import load_identity, sig_short, sign, verify
 from .logging_utils import get_logger
 from .requests import sign_request
 
@@ -187,10 +187,81 @@ class Member:
                       reply.get("status") or "REJECTED: " + str(reply.get("error")))
         return reply.get("ok", False)
 
+    # ---------- Milestone 3: private vote ----------
+    def next_ballot_seq(self) -> int:
+        path = self.folder / "ballot_seq.txt"
+        seq = int(path.read_text()) + 1 if path.exists() else 1
+        path.write_text(str(seq))
+        return seq
+
+    def treasury_public_key(self) -> int:
+        """h = C_0, the treasury key the vote is encrypted under."""
+        commitments, *_ = self.get_vault_info()
+        return commitments[0]
+
+    def cast_vote(self, vote_str: str) -> bool:
+        """Encrypt a yes/no ballot under h, sign it, send it."""
+        h = self.treasury_public_key()
+        v = 1 if vote_str == "yes" else 0
+        c1, c2 = voting.encrypt_vote(v, h)
+        number = self.next_ballot_seq()
+        transcript = voting.ballot_transcript(GROUP, self.name, number, c1, c2)
+        msg = {"op": "ballot", "name": self.name, "vote_number": number,
+               "c1": to_hex(c1), "c2": to_hex(c2)}
+        if "unsigned-ballots" not in self.weak:
+            msg["sig"] = sign(self.private_key, transcript)
+        reply = self.call(msg)
+        self.log.info("ballot %s (c1=%s c2=%s)%s -> %s", vote_str, short(c1), short(c2),
+                      "" if "sig" in msg else " (UNSIGNED, weak)",
+                      reply.get("status") or "REJECTED: " + str(reply.get("error")))
+        return reply.get("ok", False)
+
+    def stuff_vote(self, vote_str: str, as_name: str) -> bool:
+        """A7 attack: cast a ballot in another member's name, with no valid signature."""
+        h = self.treasury_public_key()
+        v = 1 if vote_str == "yes" else 0
+        c1, c2 = voting.encrypt_vote(v, h)
+        self.log.warning("A7: stuffing a %s ballot labelled as %s (no valid signature)",
+                         vote_str, as_name)
+        reply = self.call({"op": "ballot", "name": as_name, "vote_number": 1,
+                           "c1": to_hex(c1), "c2": to_hex(c2)})
+        self.log.info("stuffed ballot as %s -> %s", as_name,
+                      reply.get("status") or "REJECTED: " + str(reply.get("error")))
+        return reply.get("ok", False)
+
+    def start_tally(self) -> bool:
+        """Signed request that tells the server to aggregate the ballots."""
+        return self.send_request("tally", {"vote": "spending"})
+
+    def send_tally_share(self) -> bool:
+        """Verifiable decryption share of the aggregated ballot (same proof as the vault)."""
+        reply = self.call({"op": "tally-info"})
+        if not reply.get("ok"):
+            self.log.warning("tally-info refused: %s", reply.get("error"))
+            return False
+        C1 = from_hex(reply["C1"])
+        commitments, *_ = self.get_vault_info()
+        i, s_i = self.index(), self.load_share()
+        h_i = sharing.verification_key(i, commitments)
+        d_i, proof = opening.make_decryption_share(
+            s_i, i, C1, h_i, weak_no_proof=("no-proof" in self.weak))
+        msg = {"op": "tally-share", "d": to_hex(d_i)}
+        if proof is not None:
+            msg["proof"] = {k: to_hex(v) for k, v in proof.items()}
+        reply = self.call(msg)
+        if reply.get("yes") is not None:
+            self.log.info("tally share d=%s -> RESULT: %d ballot(s), YES=%d NO=%d",
+                          short(d_i), reply["ballots"], reply["yes"], reply["no"])
+        else:
+            self.log.info("tally share d=%s -> %s", short(d_i),
+                          reply.get("status") or "REJECTED: " + str(reply.get("error")))
+        return reply.get("ok", False)
+
     def shell(self) -> None:
         """Type commands live (useful for new inputs from the examiner)."""
         print("commands: spend <amount> <reason>   tamper <amount> <reason>   "
-              "request <op> <json body>   replay   login   login-ni   quit")
+              "request <op> <json body>   replay   login   login-ni\n"
+              "          open   share   cheat-share   vote <yes|no>   tally   tally-share   quit")
         while True:
             try:
                 line = input(f"{self.name}> ").strip().lstrip("﻿")   # PowerShell pipes add a BOM
@@ -217,6 +288,16 @@ class Member:
                     self.send_dec_share(cheat=False)
                 elif cmd == "cheat-share":
                     self.send_dec_share(cheat=True)
+                elif cmd == "vote":
+                    self.cast_vote("yes" if rest.strip().lower() in ("yes", "y", "1") else "no")
+                elif cmd == "stuff":
+                    v, _, who = rest.partition(" ")
+                    self.stuff_vote("yes" if v.strip().lower() in ("yes", "y", "1") else "no",
+                                    who.strip() or "M1")
+                elif cmd == "tally":
+                    self.start_tally()
+                elif cmd == "tally-share":
+                    self.send_tally_share()
                 elif cmd in ("quit", "exit"):
                     return
                 elif cmd:
@@ -244,6 +325,12 @@ def main() -> None:
     parser.add_argument("--share", action="store_true", help="M2: send this member's decryption share")
     parser.add_argument("--cheat", action="store_true", help="M2/A5: send d_i * g instead of d_i")
     parser.add_argument("--check-share", action="store_true", help="M2: only verify the share, no opening")
+    parser.add_argument("--vote", choices=["yes", "no"], help="M3: cast a signed yes/no ballot")
+    parser.add_argument("--stuff-vote", choices=["yes", "no"],
+                        help="M3/A7: cast a ballot in another member's name (use with --stuff-as)")
+    parser.add_argument("--stuff-as", help="M3/A7: the member name to stuff the ballot as")
+    parser.add_argument("--tally", action="store_true", help="M3: signed request to aggregate the ballots")
+    parser.add_argument("--tally-share", action="store_true", help="M3: send this member's tally decryption share")
     parser.add_argument("--shell", action="store_true", help="stay connected and type commands")
     args = parser.parse_args()
     validate_group()
@@ -270,6 +357,14 @@ def main() -> None:
                 member.open_vault()
             if args.share:
                 member.send_dec_share(cheat=args.cheat)
+            if args.vote:
+                member.cast_vote(args.vote)
+            if args.stuff_vote:
+                member.stuff_vote(args.stuff_vote, args.stuff_as or "M1")
+            if args.tally:
+                member.start_tally()
+            if args.tally_share:
+                member.send_tally_share()
             if args.shell:
                 member.shell()
     except HandshakeError as exc:
