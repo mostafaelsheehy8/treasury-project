@@ -1,51 +1,64 @@
 # Work Split — Treasury Project (Group 16001538-16002370-16003976-16004861)
 
-Deadline: **12 December 2026**. Live evaluation after. Every member is examined
-on **all** the code, and the commit history must show each member's own work — so
-each person **builds their part, commits under their own name, and understands the
-whole system**.
+Deadline: **12 December 2026** (today is 10 Dec — 2 days left). Live evaluation
+after. Every member is examined on **all** the code, and the commit history must
+show each member's own work — so each person **commits under their own name from
+their own laptop, and understands the whole system**.
 
 ## Members and ownership
 
-| Member | ID | Builds (own commits) | Explains in the viva |
+| Member | ID | GIU email | Owns / explains |
 |---|---|---|---|
-| Mostafa Elsheehy | 16003976 | Milestone 1 polish, all Wireshark captures + recordings, README/git | `channel.py`, `keys.py`, `group.py`, the hash H |
-| Ahmed Ouf | 16001538 | **M2a:** `sharing.py` (Shamir t-of-n) + founder: split vault key, commitments | `login.py` (Schnorr login) |
-| Ali Sherif | 16002370 | **M2b:** `opening.py` (decryption shares + equality-of-dlog proofs, Lagrange) + **attack A5** (`--weak no-proof`, mandatory) + encrypted vault file | `requests.py`, certificate checks |
-| Obay Habash | 16004861 | **M3:** `voting.py` (encrypted ballots, aggregate, threshold decrypt) + optional bonus **A7** | attacks **A1** + **A4** |
+| Mostafa Elsheehy | 16003976 | mostafa.elsheehy@student.giu-uni.de | `channel.py`, `keys.py`, `group.py`, hash H; all Wireshark captures + recordings |
+| Ahmed Ouf | 16001538 | (add) | `sharing.py` (Shamir + Feldman), `login.py` (Schnorr login) |
+| Ali Sherif | 16002370 | (add) | `opening.py` (decryption shares + proofs, Lagrange), attack **A5**, `requests.py` |
+| Obay Habash | 16004861 | (add) | `voting.py` (M3), attacks **A1** + **A4** + **A7** |
 
-> Ownership = who writes and commits that part. Everyone still reads
-> `DESIGN_SHEET.md` and must be able to explain any part, because the viva is
-> individual.
+> Ownership = who commits that part **and** can explain it in the viva. The viva
+> is individual, so everyone still reads `DESIGN_SHEET.md` and can explain any part.
 
-## Status (what is already done — Milestone 1)
+## Status
 
-- [x] Certificates + founder signing (`certificates.py`, `founder.py`)
-- [x] Signed ECDH handshake + AES-256-GCM channel (`channel.py`)
-- [x] Zero-knowledge login, interactive + non-interactive (`login.py`, `group.py`)
-- [x] Signed requests + ledger (`requests.py`)
-- [x] Mandatory attack A1 + bonus attack A4 (`mallory.py`)
-- [x] README + design sheet, repo on GitHub
-- [~] Wireshark captures: `1_plain`, `2_secure` done; `3_A1_mitm`, `5_A4_replay`, `6_replayed_frame` left
+**Milestone 1 — complete.** Certificates, signed ECDH handshake, AES-256-GCM
+channel, zero-knowledge login (interactive + non-interactive), signed requests;
+attacks A1 + A4. Captures `1_plain`, `2_secure` done.
 
-## What is left (whole project)
+**Milestone 2 — complete.** Shamir 3-of-5 + Feldman commitments (`sharing.py`),
+ElGamal vault + Chaum-Pedersen decryption shares (`opening.py`), founder setup,
+threshold opening; attacks A5 + A6. `tests/test_sharing.py` (44 tests total pass).
 
-**Milestone 2 — the treasury key (Ahmed + Ali)**
-- [ ] `sharing.py`: general Shamir sharing for configurable `t`, `n`
-- [ ] Founder: split the vault key 3-of-5, signed public commitments, encrypted vault, erase temp secrets
-- [ ] `opening.py`: decryption shares with equality-of-dlog proofs, member-side share check, Lagrange combine
-- [ ] Mandatory **attack A5** (`--weak no-proof`): cheating member / missing decryption proof
+> M1 + M2 are already on GitHub, committed by Mostafa. We do **not** rewrite that
+> history. Instead, the work **left** is split so each member earns their own
+> commits from here on (tests, docs and the viva parts of their owned files count).
 
-**Milestone 3 — private spending vote (Obay)**
-- [ ] `voting.py`: encrypted yes/no ballot, ballot signature, aggregate without opening, threshold-decrypt the total
-- [ ] Optional bonus **attack A7** (`--weak unsigned-ballots`)
+## What is left — one owner each (own commits)
 
-**Submission (everyone)**
-- [ ] Each member makes their own commits across the weeks (git identity = own name + email)
-- [ ] 5 Wireshark captures, each in its own folder with the matching logs
-- [ ] Screen recording of each attack (<= 3 min, OBS)
-- [ ] Final README commands + 4-page design sheet updated for M2/M3
-- [ ] Invite the TA to the private repo
+**Obay — Milestone 3 (`voting.py`) + attack A7**
+- [ ] `voting.py`: encrypted yes/no ballot, ballot signature, aggregate without
+      opening, threshold-decrypt the total (reuse `sharing.py` + `opening.py`).
+- [ ] Wire `vote` / `tally` into `server.py` + `member.py`.
+- [ ] Optional bonus **A7** (`--weak unsigned-ballots`).
+- [ ] `tests/test_voting.py`.
+
+**Ahmed — his owned parts (tests + docs)**
+- [ ] `tests/test_login.py` extra cases (bad challenge, replay rejected) if thin.
+- [ ] Short write-up in `DESIGN_SHEET.md` of Shamir + Feldman (his own words).
+- [ ] Help Mostafa with capture `5_A4_replay` (his login code is in it).
+
+**Ali — his owned parts (tests + docs)**
+- [ ] `tests/test_opening.py`: share proof verifies, forged `d_i` (cheat) rejected,
+      threshold combine recovers the vault.
+- [ ] Short write-up in `DESIGN_SHEET.md` of the A5 proof (his own words).
+
+**Mostafa — captures + final polish**
+- [ ] Captures `3_A1_mitm`, `5_A4_replay`, `6_replayed_frame` (each its own folder
+      with the matching `runtime/logs/*.log`).
+- [ ] Screen recording of each attack (<= 3 min, OBS).
+- [ ] Final README pass; invite the TA to the repo.
+
+**Everyone**
+- [ ] Clone and set your own git identity (below) before your first commit.
+- [ ] Read `DESIGN_SHEET.md` end to end — the viva is individual.
 
 ## How each member commits under their own name (once, per laptop)
 
@@ -54,17 +67,22 @@ git clone https://github.com/mostafaelsheehy8/treasury-project.git
 cd treasury-project
 git config user.name  "Your Name"
 git config user.email "your-giu-email"
+python -m venv .venv
+.venv\Scripts\python.exe -m pip install -r requirements.txt   # Windows
 # work on your part, then:
+git pull            # get the latest first
 git add -A
 git commit -m "..."
 git push
 ```
 
-## Suggested timeline (today 4 Dec -> 12 Dec)
+> Always `git pull` before you start and before you push, so you build on the
+> latest and avoid conflicts. If two people touch the same file, talk first.
 
-| Days | Focus |
+## Timeline (10 -> 12 Dec)
+
+| When | Focus |
 |---|---|
-| 4-7 Dec | Build Milestone 2 (sharing + opening + A5) |
-| 7-9 Dec | Build Milestone 3 (voting + A7) |
-| 9-11 Dec | All captures + logs + screen recordings |
-| 11-12 Dec | Rehearse the live demo; finalize README + design sheet |
+| 10 Dec | Invites + everyone clones; Obay starts `voting.py`; Ahmed/Ali write their tests |
+| 11 Dec | Finish M3 + A7; Mostafa records the 3 remaining captures + videos |
+| 12 Dec | Rehearse the live demo; final README + design sheet; invite the TA; submit |
