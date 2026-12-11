@@ -12,7 +12,7 @@ their own laptop, and understands the whole system**.
 | Mostafa Elsheehy | 16003976 | mostafa.elsheehy@student.giu-uni.de | `channel.py`, `keys.py`, `group.py`, hash H; all Wireshark captures + recordings |
 | Ahmed Ouf | 16001538 | (add) | `sharing.py` (Shamir + Feldman), `login.py` (Schnorr login) |
 | Ali Sherif | 16002370 | (add) | `opening.py` (decryption shares + proofs, Lagrange), attack **A5**, `requests.py` |
-| Obay Habash | 16004861 | (add) | `voting.py` (M3), attacks **A1** + **A4** + **A7** |
+| Obay Habash | 16004861 | obay.habbash@student.giu-uni.de | `voting.py` (M3), attacks **A1** + **A4** + **A7** |
 
 > Ownership = who commits that part **and** can explain it in the viva. The viva
 > is individual, so everyone still reads `DESIGN_SHEET.md` and can explain any part.
@@ -34,11 +34,14 @@ threshold opening; attacks A5 + A6. `tests/test_sharing.py` (44 tests total pass
 ## What is left — one owner each (own commits)
 
 **Obay — Milestone 3 (`voting.py`) + attack A7**
-- [ ] `voting.py`: encrypted yes/no ballot, ballot signature, aggregate without
+- [x] `voting.py`: encrypted yes/no ballot, ballot signature, aggregate without
       opening, threshold-decrypt the total (reuse `sharing.py` + `opening.py`).
-- [ ] Wire `vote` / `tally` into `server.py` + `member.py`.
-- [ ] Optional bonus **A7** (`--weak unsigned-ballots`).
-- [ ] `tests/test_voting.py`.
+- [x] Wire `vote` / `tally` into `server.py` + `member.py`.
+- [x] Optional bonus **A7** (`--weak unsigned-ballots`).
+- [x] `tests/test_voting.py`.
+- [x] Extra: OR range proof that `v ∈ {0,1}` (`--weak no-range-proof`,
+      `--bad-vote V`); vote opened by a signed spend request; recording
+      `recordings/vote_M3_and_attack_A7.mp4`.
 
 **Ahmed — his owned parts (tests + docs)**
 - [ ] `tests/test_login.py` extra cases (bad challenge, replay rejected) if thin.
