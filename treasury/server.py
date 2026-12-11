@@ -12,8 +12,9 @@ from cryptography.exceptions import InvalidTag
 from . import login, opening, sharing, voting
 from .requests import check_request
 from .channel import ChannelError, HandshakeError, server_handshake
-from .config import (COMMITMENTS_FILE, DATA_DIR, GROUP, HOST, SERVER_PORT, SOCKET_TIMEOUT_SECONDS,
-                     VAULT_ENC_FILE, VAULT_META_FILE, WEAKNESS_NAMES, validate_group)
+from .config import (COMMITMENTS_FILE, DATA_DIR, GROUP, HOST, MEMBER_NAMES, SERVER_PORT,
+                     SOCKET_TIMEOUT_SECONDS, VAULT_ENC_FILE, VAULT_META_FILE, WEAKNESS_NAMES,
+                     validate_group)
 from .framing import ProtocolError
 from .group import G, P, from_hex, is_group_element, short, to_hex
 from .keys import load_identity, load_public_key_pem, sig_short, verify
@@ -80,13 +81,20 @@ class TreasuryServer:
         self.tally_count = 0                            # how many ballots were aggregated
         self.tally_shares: dict[int, int] = {}          # accepted D_i, by member index
 
+    def member_names(self) -> tuple[str, ...]:
+        """M1..Mn, with n from the founder's signed setup (the default names before any setup)."""
+        if self.vault_n is None:
+            return MEMBER_NAMES
+        return tuple(f"M{i}" for i in range(1, self.vault_n + 1))
+
     # ---------- one member connection ----------
     def handle_connection(self, sock: socket.socket, address) -> None:
         peer = f"{address[0]}:{address[1]}"
         with sock:
             try:
                 conn, member, cert = server_handshake(sock, self.private_key, self.certificate,
-                                                      self.founder_pub, self.weak, self.log)
+                                                      self.founder_pub, self.weak, self.log,
+                                                      members=self.member_names())
             except (HandshakeError, ProtocolError, OSError, ValueError) as exc:
                 self.log.warning("handshake from %s REJECTED: %s; connection closed", peer, exc)
                 return
@@ -429,11 +437,12 @@ class TreasuryServer:
             self.log.warning("tally FAILED: g^{sum v} not in range (a ballot was not 0/1 or a share wrong)")
             return {"ok": False, "error": "tally did not decrypt"}
         no_votes = self.tally_count - total
+        passed = total >= self.vault_t                   # passes with at least t YES votes
         out = self.folder / "tally_result.txt"
         out.write_text(f"ballots={self.tally_count} yes={total} no={no_votes}\n")
-        self.log.info("tally DECRYPTED with members %s: %d ballot(s), YES=%d NO=%d -> %s",
+        self.log.info("tally DECRYPTED with members %s: %d ballot(s), YES=%d NO=%d -> %s (YES %s t=%d)",
                       sorted(subset), self.tally_count, total, no_votes,
-                      "PASSED" if total * 2 > self.tally_count else "did not pass")
+                      "PASSED" if passed else "did not pass", ">=" if passed else "<", self.vault_t)
         return {"ok": True, "status": "tally decrypted", "members": sorted(subset),
                 "ballots": self.tally_count, "yes": total, "no": no_votes}
 
