@@ -47,6 +47,39 @@ class InteractiveLoginTests(unittest.TestCase):
         self.assertLessEqual(login.new_challenge().bit_length(), 128)
 
 
+class BadLoginInputTests(unittest.TestCase):
+    """Things a dishonest member (or Mallory) could send; all must be refused."""
+
+    def setUp(self):
+        self.x_M, self.X_M = login.register_login_secret()
+        self.k, self.R = login.login_commit()
+        self.e = login.new_challenge()
+        self.z = login.login_response(self.k, self.e, self.x_M)
+
+    def test_answer_to_another_challenge_rejected(self):
+        self.assertTrue(login.verify_login(self.R, self.e, self.z, self.X_M))
+        self.assertFalse(login.verify_login(self.R, self.e + 1, self.z, self.X_M))
+
+    def test_changed_R_rejected(self):
+        self.assertFalse(login.verify_login(self.R * G % P, self.e, self.z, self.X_M))
+
+    def test_R_or_X_outside_the_group_rejected(self):
+        for bad in (0, 1, P - 1, P):
+            self.assertFalse(login.verify_login(bad, self.e, self.z, self.X_M))
+            self.assertFalse(login.verify_login(self.R, self.e, self.z, bad))
+
+    def test_z_out_of_range_rejected(self):
+        self.assertFalse(login.verify_login(self.R, self.e, self.z + Q, self.X_M))
+        self.assertFalse(login.verify_login(self.R, self.e, -1, self.X_M))
+
+    def test_reused_k_reveals_the_secret(self):
+        """Why k must be fresh: z1 - z2 = (e1 - e2) * x_M mod q, so x_M can be solved."""
+        e2 = self.e + 1
+        z2 = login.login_response(self.k, e2, self.x_M)
+        recovered = (self.z - z2) * pow(self.e - e2, -1, Q) % Q
+        self.assertEqual(recovered, self.x_M)
+
+
 class NonInteractiveLoginTests(unittest.TestCase):
     def setUp(self):
         self.x_M, self.X_M = login.register_login_secret()
