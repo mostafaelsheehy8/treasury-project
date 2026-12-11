@@ -10,6 +10,9 @@ server on SERVER_PORT (5050). She runs her OWN handshake with each side.
   channels and can read everything in clear, including the member's login.
 - She still cannot CHANGE a signed request: it is signed with the member's ECDSA
   key (which she does not have), so --tamper makes the server reject it.
+- A7 (--attack A7, with --weak unsigned-ballots): she multiplies c2 of each ballot
+  by g, so a "no" (g^0 h^r) becomes a "yes" (g^1 h^r) without decrypting anything.
+  With signed ballots the server's signature check on (c1, c2) catches it.
 - In the secure version the server signs ["hs-server", GROUP, name, X, Y]. Mallory
   cannot produce that signature, so the member rejects her handshake and the proxy
   never opens: the attack is stopped.
@@ -27,6 +30,7 @@ from .config import (DATA_DIR, HOST, MALLORY_PORT, SERVER_PORT, SOCKET_TIMEOUT_S
                      WEAKNESS_NAMES, validate_group)
 from cryptography.hazmat.primitives.asymmetric import ec
 from .framing import recv_frame, recv_json, send_frame, send_json
+from .group import G, P, from_hex, short, to_hex
 from .keys import CERT_FILE
 from .logging_utils import get_logger
 
@@ -37,8 +41,10 @@ def public_cert(name: str) -> dict:
 
 
 class Mallory:
-    def __init__(self, weak: set, member_name: str, tamper: bool, log, replay_frame: bool = False):
+    def __init__(self, weak: set, member_name: str, tamper: bool, log, replay_frame: bool = False,
+                 a7: bool = False):
         self.weak = weak
+        self.a7 = a7                     # A7: multiply c2 of every ballot by g
         self.member_name = member_name
         self.tamper = tamper
         self.replay_frame = replay_frame
@@ -97,6 +103,15 @@ class Mallory:
                 self.log.info("SAW %s: %s", direction, _clip(message))
                 if direction == "member->server" and message.get("op") == "login-ni":
                     self.record_login(message)
+                if self.a7 and direction == "member->server" and message.get("op") == "ballot":
+                    old_c2 = from_hex(message["c2"])
+                    new_c2 = (old_c2 * G) % P            # g^v h^r  ->  g^(v+1) h^r : "no" becomes "yes"
+                    message["c2"] = to_hex(new_c2)
+                    self.log.warning("A7 TAMPER: ballot from %s vote #%s: c2=%s -> c2*g=%s "
+                                     "(a 'no' becomes 'yes'; signature left unchanged)",
+                                     message.get("name"), message.get("vote_number"),
+                                     short(old_c2), short(new_c2))
+                    plaintext = json.dumps(message, separators=(",", ":")).encode()
                 if self.tamper and direction == "member->server" and message.get("op") == "spend":
                     old = message["body"].get("amount")
                     message["body"] = {**message["body"], "amount": 999999}
@@ -217,8 +232,9 @@ def _clip(message):
 
 def main():
     parser = argparse.ArgumentParser(description="Treasury attack harness")
-    parser.add_argument("--attack", default="A1", choices=["A1", "A4"],
-                        help="A1 = MITM proxy (also records logins); A4 = replay a recorded login")
+    parser.add_argument("--attack", default="A1", choices=["A1", "A4", "A7"],
+                        help="A1 = MITM proxy (also records logins); A4 = replay a recorded login; "
+                             "A7 = MITM proxy that multiplies c2 of each ballot by g")
     parser.add_argument("--member", default="M1", help="the member Mallory sits in front of")
     parser.add_argument("--weak", action="append", default=[], choices=sorted(WEAKNESS_NAMES))
     parser.add_argument("--tamper", action="store_true",
@@ -229,7 +245,8 @@ def main():
     validate_group()
     log = get_logger("mallory")
     log.info("attack %s, member %s, weaknesses %s", args.attack, args.member, sorted(args.weak) or "none")
-    mallory = Mallory(set(args.weak), args.member, args.tamper, log, args.replay_frame)
+    mallory = Mallory(set(args.weak), args.member, args.tamper, log, args.replay_frame,
+                      a7=(args.attack == "A7"))
     try:
         if args.attack == "A4":
             mallory.replay_login_a4()

@@ -47,8 +47,28 @@ class BallotSignatureTests(unittest.TestCase):
         ok, _ = verify_ballot(keys.verify, self.pub, GROUP, "M1", 1, self.c1, self.c2, self.sig)
         self.assertTrue(ok)
 
+    def test_a7_c2_times_g_adds_a_yes(self):
+        # A7 damage: Mallory multiplies c2 of a "no" ballot by g -> it decrypts as a "yes"
+        s = secrets.randbelow(Q - 1) + 1
+        h = pow(G, s, P)
+        c1, c2 = encrypt_vote(0, h)
+        tampered = (c2 * G) % P
+        self.assertEqual((tampered * pow(pow(c1, s, P), -1, P)) % P, G)   # g^1
+
+    def test_a7_changed_c2_rejected(self):
+        # A7 fix: the signature covers c2, so c2*g no longer verifies
+        tampered = (self.c2 * G) % P
+        ok, reason = verify_ballot(keys.verify, self.pub, GROUP, "M1", 1, self.c1, tampered, self.sig)
+        self.assertFalse(ok)
+        self.assertIn("INVALID", reason)
+
+    def test_other_vote_number_rejected(self):
+        # a ballot signed for vote #1 cannot be reused in vote #2
+        ok, _ = verify_ballot(keys.verify, self.pub, GROUP, "M1", 2, self.c1, self.c2, self.sig)
+        self.assertFalse(ok)
+
     def test_forged_name_rejected(self):
-        # A7: the same ballot replayed under another name fails the signature
+        # the same ballot replayed under another name fails the signature
         ok, reason = verify_ballot(keys.verify, self.pub, GROUP, "M2", 1, self.c1, self.c2, self.sig)
         self.assertFalse(ok)
         self.assertIn("INVALID", reason)

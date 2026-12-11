@@ -23,8 +23,10 @@ e_0 + e_1, so at most one branch can be simulated:
     e_v = e - e_j,  z_v = w + e_v * r   (mod q)
 Check: e_0 + e_1 = e and, for j = 0,1, g^{z_j} = A_j c1^{e_j}, h^{z_j} = B_j (c2/g^j)^{e_j}.
 
-A7 (--weak unsigned-ballots): ballots carry no signature and the server does not
-check who sent them, so anyone can stuff a ballot in another member's name.
+A7 (--weak unsigned-ballots): ballots carry no signature. Mallory's proxy from
+Milestone 1 multiplies c2 of a "no" ballot by g, so it becomes g^1 * h^r: the total
+gains a yes vote and nobody decrypted anything. A signed ballot stops her: the
+signature covers c2, so the changed ballot fails the check.
 --weak no-range-proof: the server skips the OR proof, so a member can encrypt
 g^v with v > 1 (e.g. --bad-vote 3) and count as several yes votes.
 """
@@ -132,7 +134,7 @@ def verify_ballot(verify, member_public_key, group: str, member_name: str,
     transcript = ballot_transcript(group, member_name, vote_number, c1, c2)
     if not (isinstance(sig, str) and verify(member_public_key, transcript, sig)):
         return False, "ballot signature INVALID"
-    return True, "ballot OK"
+    return True, "ballot signature OK"
 
 
 def aggregate_ballots(ballots, p: int = P):

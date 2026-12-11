@@ -190,11 +190,15 @@ class Member:
         return reply.get("ok", False)
 
     # ---------- Milestone 3: private vote ----------
-    def next_ballot_seq(self) -> int:
-        path = self.folder / "ballot_seq.txt"
-        seq = int(path.read_text()) + 1 if path.exists() else 1
-        path.write_text(str(seq))
-        return seq
+    def open_vote_number(self) -> int | None:
+        """The number of the vote the server opened on the last signed spend request."""
+        reply = self.call({"op": "vote-info"})
+        if not reply.get("ok"):
+            self.log.warning("vote-info: %s", reply.get("error"))
+            return None
+        self.log.info("vote #%d is open on %s's request %s", reply["vote_number"],
+                      reply["request"]["member"], json.dumps(reply["request"]["body"], sort_keys=True))
+        return reply["vote_number"]
 
     def treasury_public_key(self) -> int:
         """h = C_0, the treasury key the vote is encrypted under."""
@@ -208,7 +212,9 @@ class Member:
         Its range proof cannot verify, so only a --weak no-range-proof server takes it."""
         h = self.treasury_public_key()
         v = (1 if vote_str == "yes" else 0) if bad_value is None else bad_value
-        number = self.next_ballot_seq()
+        number = self.open_vote_number()
+        if number is None:
+            return False
         c1, c2, proof = voting.encrypt_vote_with_proof(v, h, self.name, number)
         if bad_value is not None:
             self.log.warning("DISHONEST: encrypting v=%d (not 0/1); the range proof will not hold", v)
@@ -222,22 +228,6 @@ class Member:
         label = vote_str if bad_value is None else f"v={bad_value}"
         self.log.info("ballot %s (c1=%s c2=%s, OR proof)%s -> %s", label, short(c1), short(c2),
                       "" if "sig" in msg else " (UNSIGNED, weak)",
-                      reply.get("status") or "REJECTED: " + str(reply.get("error")))
-        return reply.get("ok", False)
-
-    def stuff_vote(self, vote_str: str, as_name: str) -> bool:
-        """A7 attack: cast a ballot in another member's name, with no valid signature."""
-        h = self.treasury_public_key()
-        v = 1 if vote_str == "yes" else 0
-        # the attacker knows r, so it can make a valid range proof for any name;
-        # only the member's signature stops this
-        c1, c2, proof = voting.encrypt_vote_with_proof(v, h, as_name, 1)
-        self.log.warning("A7: stuffing a %s ballot labelled as %s (no valid signature)",
-                         vote_str, as_name)
-        reply = self.call({"op": "ballot", "name": as_name, "vote_number": 1,
-                           "c1": to_hex(c1), "c2": to_hex(c2),
-                           "proof": {k: to_hex(x) for k, x in proof.items()}})
-        self.log.info("stuffed ballot as %s -> %s", as_name,
                       reply.get("status") or "REJECTED: " + str(reply.get("error")))
         return reply.get("ok", False)
 
@@ -309,10 +299,6 @@ class Member:
                     self.send_dec_share(cheat=True)
                 elif cmd == "vote":
                     self.cast_vote("yes" if rest.strip().lower() in ("yes", "y", "1") else "no")
-                elif cmd == "stuff":
-                    v, _, who = rest.partition(" ")
-                    self.stuff_vote("yes" if v.strip().lower() in ("yes", "y", "1") else "no",
-                                    who.strip() or "M1")
                 elif cmd == "tally":
                     self.start_tally()
                 elif cmd == "tally-share":
@@ -347,9 +333,6 @@ def main() -> None:
     parser.add_argument("--vote", choices=["yes", "no"], help="M3: cast a signed yes/no ballot")
     parser.add_argument("--bad-vote", type=int, metavar="V",
                         help="M3 bonus demo: dishonestly encrypt v=V (e.g. 3); rejected by the range proof")
-    parser.add_argument("--stuff-vote", choices=["yes", "no"],
-                        help="M3/A7: cast a ballot in another member's name (use with --stuff-as)")
-    parser.add_argument("--stuff-as", help="M3/A7: the member name to stuff the ballot as")
     parser.add_argument("--tally", action="store_true", help="M3: signed request to aggregate the ballots")
     parser.add_argument("--tally-share", action="store_true", help="M3: send this member's tally decryption share")
     parser.add_argument("--shell", action="store_true", help="stay connected and type commands")
@@ -382,8 +365,6 @@ def main() -> None:
                 member.cast_vote(args.vote)
             if args.bad_vote is not None:
                 member.cast_vote("yes", bad_value=args.bad_vote)
-            if args.stuff_vote:
-                member.stuff_vote(args.stuff_vote, args.stuff_as or "M1")
             if args.tally:
                 member.start_tally()
             if args.tally_share:

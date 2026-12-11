@@ -76,6 +76,11 @@ class TreasuryServer:
         self.opening_shares: dict[int, int] = {}   # accepted d_i, by member index
         self.opening_log: list[str] = []
         # Milestone 3: private vote
+        # a signed "spend" request opens a vote with a fresh vote number (kept on disk,
+        # so a number is never reused, even after a restart)
+        self.vote_counter_file = self.folder / "vote_number.txt"
+        self.vote_number = 0                            # the vote that is open now (0 = none)
+        self.vote_request: dict | None = None           # the spending request being voted on
         self.ballots: dict[str, tuple[int, int]] = {}   # member name -> (c1, c2)
         self.tally_c1 = self.tally_c2 = None            # the aggregated ciphertext
         self.tally_count = 0                            # how many ballots were aggregated
@@ -125,6 +130,7 @@ class TreasuryServer:
             "vault-info": self.op_vault_info,
             "complaint": self.op_complaint,
             "dec-share": self.op_dec_share,
+            "vote-info": self.op_vote_info,
             "ballot": self.op_ballot,
             "tally-info": self.op_tally_info,
             "tally-share": self.op_tally_share,
@@ -256,6 +262,18 @@ class TreasuryServer:
             self.ledger_file.write_text(json.dumps(self.ledger, indent=2))
         self.log.info("%s (%s): %s, added to ledger (entry %d)", what, sig_short(sig), reason,
                       len(self.ledger))
+        if op == "spend":                                # a signed spending request opens a vote
+            with self.lock:
+                last_number = int(self.vote_counter_file.read_text()) \
+                    if self.vote_counter_file.exists() else 0
+                self.vote_number = last_number + 1
+                self.vote_counter_file.write_text(str(self.vote_number))
+                self.vote_request = {"member": s.member, "body": body}
+                self.ballots = {}
+                self.tally_c1 = self.tally_c2 = None
+                self.tally_count, self.tally_ballots, self.tally_shares = 0, [], {}
+            self.log.info("vote #%d opened on %s's request %s", self.vote_number, s.member,
+                          json.dumps(body, sort_keys=True))
         if op == "open":                                 # a signed request to open the vault
             with self.lock:
                 self.opening_shares = {}
@@ -357,8 +375,16 @@ class TreasuryServer:
                 "preview": preview[:80]}
 
     # ---------- Milestone 3: private vote ----------
+    def op_vote_info(self, s: Session, msg: dict) -> dict:
+        """The vote that is open now: its number and the spending request."""
+        if not s.logged_in:
+            return {"ok": False, "error": "log in first"}
+        if not self.vote_number:
+            return {"ok": False, "error": "no vote open (send a signed spend request first)"}
+        return {"ok": True, "vote_number": self.vote_number, "request": self.vote_request}
+
     def op_ballot(self, s: Session, msg: dict) -> dict:
-        """Store one encrypted, signed ballot per member (A7: skip the check)."""
+        """Store one encrypted, signed ballot per member (A7: skip the signature check)."""
         if not s.logged_in:
             return {"ok": False, "error": "log in first"}
         if self.commitments is None:
@@ -367,21 +393,31 @@ class TreasuryServer:
         vote_number = msg.get("vote_number")
         c1, c2 = from_hex(msg["c1"]), from_hex(msg["c2"])
         sig = msg.get("sig")
+        if not self.vote_number or vote_number != self.vote_number:
+            self.log.warning("ballot from %s for vote #%s, but the open vote is #%s, rejected",
+                             name, vote_number, self.vote_number or "none")
+            return {"ok": False, "error": "not the open vote"}
+        if name != s.member:
+            self.log.warning("ballot names %s but the session is %s, rejected", name, s.member)
+            return {"ok": False, "error": "a member may only cast their own ballot"}
         if "unsigned-ballots" in self.weak:
-            self.log.warning("ballot for %s from session %s: WEAK unsigned-ballots: "
-                             "NOT checking the signature or who sent it", name, s.member)
+            self.log.warning("ballot from %s vote #%s (c1=%s c2=%s): WEAK unsigned-ballots: "
+                             "NOT checking a signature", name, vote_number, short(c1), short(c2))
         else:
-            if name != s.member:
-                self.log.warning("ballot names %s but the session is %s, rejected", name, s.member)
-                return {"ok": False, "error": "a member may only cast their own ballot"}
             member_pub = load_public_key_pem(s.cert["public_key"])
             ok, reason = voting.verify_ballot(verify, member_pub, GROUP,
                                               name, vote_number, c1, c2, sig)
+            self.log.info("ballot from %s vote #%s (c1=%s c2=%s, %s): %s", name, vote_number,
+                          short(c1), short(c2), sig_short(sig or ""), reason)
             if not ok:
-                self.log.warning("ballot from %s (%s): %s, rejected", name, sig_short(sig or ""), reason)
+                self.log.warning("ballot from %s rejected: %s", name, reason)
                 return {"ok": False, "error": reason}
-        if "no-range-proof" in self.weak:
-            self.log.warning("ballot from %s: WEAK no-range-proof: NOT checking that v is 0 or 1", name)
+        if "no-range-proof" in self.weak or "unsigned-ballots" in self.weak:
+            # the OR proof hashes c2 too, so it would also catch A7; the unsigned-ballots
+            # run turns it off so the plain protocol of the milestone is what gets attacked
+            self.log.warning("ballot from %s: WEAK %s: NOT checking that v is 0 or 1", name,
+                             "no-range-proof" if "no-range-proof" in self.weak else
+                             "unsigned-ballots (no range proof either)")
         else:
             try:
                 proof = {k: from_hex(v) for k, v in (msg.get("proof") or {}).items()}
