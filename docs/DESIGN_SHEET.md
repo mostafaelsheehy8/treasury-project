@@ -30,6 +30,7 @@ Mostafa Elsheehy 16003976 · Obay Habash 16004861
 | encrypted vault file | founder | everyone (ciphertext) | treasury setup | AES-256-GCM, key from `m` |
 | `d_i=c1^{s_i}` + proof `(T1,T2,z)`, nonce `w` | `M_i` | everyone | each opening | public; `w` secret, erased |
 | recovered `m`, opened file | server (at `t` shares) | server | each opening | `vault_opened.txt` |
+| vote number `k` | server | everyone | each signed spend request | public |
 | vote `v∈{0,1}`, ballot randomness `r` | member | that member | each vote | secret |
 | ballot `c1=g^r`, `c2=g^v·h^r` + signature | member | everyone | each vote | public |
 | aggregate `C1=prod c1`, `C2=prod c2` | server | everyone | at tally | public |
@@ -101,12 +102,16 @@ fails, the share is wrong, so `M_i` sends a **signed** complaint (same signature
 
 ## Message flow — Milestone 3
 
+**Open a vote:** a member sends a signed `spend` request; the server opens a vote
+on it with a fresh vote number `k` (kept on disk, never reused) and an empty
+ballot box. Members read `k` with `vote-info`.
+
 **Cast a ballot:** member encrypts `v ∈ {0,1}` as `c1=g^r`, `c2=g^v·h^r`
 (`h = C_0`), adds an OR proof that `v ∈ {0,1}`, signs
 `["ballot", GROUP, name, number, c1, c2]`, sends
 `{op:"ballot", name, vote_number, c1, c2, proof, sig}`. Server checks the
-signature, that `name` is the session's member, the OR proof, and one ballot
-per member.
+signature, that `name` is the session's member, that `number = k`, the OR
+proof, and one ballot per member.
 
 **Tally (any `t` members):**
 1. one member sends a signed `tally` request → server aggregates
@@ -142,7 +147,7 @@ Only the product `(C1, C2)` is decrypted, which needs `t` shares and gives just
 | **A5** (mandatory) | A member breaks the opening unseen | `no-proof` — share sent with no proof, server skips the check; M3 sends `d_3·g` | each `d_i` carries a Chaum-Pedersen proof; the server rejects M3's forged share and opens with another member |
 | **A6** (bonus) | A wrong share breaks any opening it joins | `no-share-check` — founder hands M4 a wrong share, nobody verifies | every member checks `g^{s_i} = prod C_j^{i^j}` and complains before the opening |
 | **Range** (bonus) | One ballot counts as several votes | `no-range-proof` — `v` not checked; `--bad-vote 3` | OR proof that the ballot encrypts `g^0` or `g^1`; `v=3` fails it and is rejected |
-| **A7** (bonus) | Stuff a ballot in another member's name | `unsigned-ballots` — ballots unsigned, server trusts the name in the message | each ballot is signed and the server checks `name == session member`, one per member; a forged ballot is rejected |
+| **A7** (bonus) | Add a yes vote: her A1 proxy turns M2's `c2` into `c2·g` (no → yes) | `unsigned-ballots` — ballots unsigned; total off by one | ballot signed over `(name, k, c1, c2)`; `c2·g` fails the signature, ballot rejected |
 
 ### Attack A5 — Why the Chaum-Pedersen Proof Catches a Cheater
 When a member sends a decryption share $d_i = c_1^{s_i} \bmod p$, it must prove that $d_i$ was computed using the same secret share $s_i$ committed in $h_i = g^{s_i} \bmod p$, without revealing $s_i$. Using a random $w$, the member computes $T_1 = g^w$ and $T_2 = C_1^w$, hashes them into challenge $e$, and sends $z = w + e \cdot s_i \bmod q$. The server checks both $g^z \equiv T_1 \cdot h_i^e \pmod p$ and $c_1^z \equiv T_2 \cdot d_i^e \pmod p$. If a cheating member like M3 alters its share to $d_3 \cdot g$, the discrete logarithm of $d_3 \cdot g$ to base $c_1$ no longer equals $s_3$, so both equations cannot hold at the same time. The server detects the invalid proof, rejects M3's share, and opens the vault using another valid member.

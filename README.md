@@ -27,7 +27,8 @@ Treasury Student Starter Project.
 - **Milestone 3 — private spending vote: complete.** Secret yes/no ballots
   (exponential ElGamal under the treasury key), aggregated without opening any
   single ballot, then threshold-decrypted to reveal only the total. Bonus attack
-  **A7** (`--weak unsigned-ballots`) is implemented, weak and secure.
+  **A7** (`--weak unsigned-ballots`, Mallory changes a ballot's `c2`) is
+  implemented, weak and secure.
   Bonus: every ballot carries an OR (range) proof that `v ∈ {0,1}`
   (`--weak no-range-proof` turns the check off).
 
@@ -293,7 +294,16 @@ any 3 members threshold-decrypt it (the same proofs as the vault) to recover
 `g^{Σv}` — only the **total** is revealed, never who voted what.
 
 Needs the treasury key from **Fresh start** above (`founder`). Server in
-terminal 1 (`treasury.server`), then each member votes:
+terminal 1 (`treasury.server`). First a member sends a **signed spending
+request**; the server opens a vote on it with a fresh vote number
+(`vote #k opened on M1's request ...`):
+
+```powershell
+.venv\Scripts\python.exe -m treasury.member --name M1 --spend 50 pizza
+```
+
+Then each member votes (it asks the server for the open vote number and signs
+`["ballot", GROUP, name, vote number, c1, c2]`):
 
 ```powershell
 .venv\Scripts\python.exe -m treasury.member --name M1 --vote yes
@@ -324,7 +334,8 @@ Then one member aggregates and three send their decryption shares:
 ```
 
 The result (`YES=3 NO=2`) is logged and written to
-`runtime/data/server/tally_result.txt`. Restart the server for a fresh vote.
+`runtime/data/server/tally_result.txt`. The request passes because `T = 3 ≥ t`.
+A new signed `--spend` request opens the next vote (fresh number, empty ballot box).
 Before sending its share, each member recomputes the product of the ballots and
 refuses to decrypt unless the server's `C1` really is that product (so a single
 ballot can never be decrypted on its own).
@@ -350,25 +361,47 @@ With three honest `no` votes plus M4's ballot, the tally reads `YES=3 NO=1 -> PA
 `.venv\Scripts\python.exe -m treasury.member --name M4 --bad-vote 3` is rejected:
 `range proof FAILED`.
 
-## Attack A7 — unsigned ballots (bonus)
+## Attack A7 — changed ballot (bonus)
 
-Without signatures, anyone who can reach the server can stuff a ballot in
-another member's name and swing the vote.
+**1. Goal + weakness.** Mallory sits in front of M2 with her proxy from A1 and
+wants to add a yes vote without decrypting anything. Weakness
+`--weak unsigned-ballots`: ballots are not signed. (`unsigned-handshake` is on
+too, so her proxy can read the channel, exactly as in A1.)
 
-**Weak (`--weak unsigned-ballots`): M1 casts a ballot as M2 — accepted.**
+**2. Weak run.** Server, Mallory, then the members (M2 goes through port 6000):
 
 ```powershell
-.venv\Scripts\python.exe -m treasury.server --weak unsigned-ballots
+.venv\Scripts\python.exe -m treasury.server --weak unsigned-handshake --weak unsigned-ballots
 ```
 ```powershell
-.venv\Scripts\python.exe -m treasury.member --name M1 --weak unsigned-ballots --stuff-vote yes --stuff-as M2
+.venv\Scripts\python.exe -m treasury.mallory --attack A7 --weak unsigned-handshake --member M2
+```
+```powershell
+.venv\Scripts\python.exe -m treasury.member --name M1 --weak unsigned-handshake --weak unsigned-ballots --spend 50 pizza --vote yes
+.venv\Scripts\python.exe -m treasury.member --name M2 --weak unsigned-handshake --weak unsigned-ballots --port 6000 --vote no
+.venv\Scripts\python.exe -m treasury.member --name M3 --weak unsigned-handshake --weak unsigned-ballots --vote no
+.venv\Scripts\python.exe -m treasury.member --name M4 --weak unsigned-handshake --weak unsigned-ballots --vote yes
+.venv\Scripts\python.exe -m treasury.member --name M5 --weak unsigned-handshake --weak unsigned-ballots --vote no
 ```
 
-Server log: `ballot from M2 recorded` (the forged ballot counts).
+Mallory's log: `A7 TAMPER: ballot from M2 vote #k: c2=… -> c2*g=…`. Since
+`c2·g = g^{v+1}·h^r`, M2's "no" now decrypts as "yes".
 
-**Secure: the same attempt is rejected.** Run the server with no flag and repeat
-the `--stuff-vote` command (without `--weak`): `ballot names M2 but the session
-is M1, rejected` — the ballot must carry M2's signature, which M1 cannot forge.
+**3. Damage.** Tally with M1, M3, M5 (each with the same two `--weak` flags,
+`--tally --tally-share` for M1, `--tally-share` for M3 and M5). The real votes
+are 2 yes, but the server logs `YES=3 NO=2 -> PASSED`: the total is off by one
+and the request passes.
+
+**4. Secure.** Restart server, Mallory and members **without
+`unsigned-ballots`** (keep `unsigned-handshake` so Mallory is still in the
+middle). Mallory changes `c2` again; the server logs
+`ballot from M2 … ballot signature INVALID` and `ballot from M2 rejected`.
+The check is `voting.verify_ballot(...)` in `server.py` `op_ballot`: the
+signature covers `["ballot", GROUP, name, vote number, c1, c2]`, so a changed
+`c2` fails. With no `--weak` at all, M2 already rejects Mallory's handshake (A1).
+
+Note: our bonus OR proof hashes `c2` too, so it would also catch Mallory; the
+`unsigned-ballots` run turns it off so the plain milestone protocol is attacked.
 
 Recorded demo of the vote, A7 and the range proof:
 `recordings/vote_M3_and_attack_A7.mp4` (script: `demos/rec_vote_a7.ps1`).
