@@ -201,19 +201,26 @@ class Member:
         commitments, *_ = self.get_vault_info()
         return commitments[0]
 
-    def cast_vote(self, vote_str: str) -> bool:
-        """Encrypt a yes/no ballot under h, sign it, send it."""
+    def cast_vote(self, vote_str: str, bad_value: int | None = None) -> bool:
+        """Encrypt a yes/no ballot under h, prove v is 0 or 1 (OR proof), sign it, send it.
+
+        bad_value: dishonest demo, encrypt g^bad_value (e.g. 3) instead of 0/1.
+        Its range proof cannot verify, so only a --weak no-range-proof server takes it."""
         h = self.treasury_public_key()
-        v = 1 if vote_str == "yes" else 0
-        c1, c2 = voting.encrypt_vote(v, h)
+        v = (1 if vote_str == "yes" else 0) if bad_value is None else bad_value
         number = self.next_ballot_seq()
+        c1, c2, proof = voting.encrypt_vote_with_proof(v, h, self.name, number)
+        if bad_value is not None:
+            self.log.warning("DISHONEST: encrypting v=%d (not 0/1); the range proof will not hold", v)
         transcript = voting.ballot_transcript(GROUP, self.name, number, c1, c2)
         msg = {"op": "ballot", "name": self.name, "vote_number": number,
-               "c1": to_hex(c1), "c2": to_hex(c2)}
+               "c1": to_hex(c1), "c2": to_hex(c2),
+               "proof": {k: to_hex(x) for k, x in proof.items()}}
         if "unsigned-ballots" not in self.weak:
             msg["sig"] = sign(self.private_key, transcript)
         reply = self.call(msg)
-        self.log.info("ballot %s (c1=%s c2=%s)%s -> %s", vote_str, short(c1), short(c2),
+        label = vote_str if bad_value is None else f"v={bad_value}"
+        self.log.info("ballot %s (c1=%s c2=%s, OR proof)%s -> %s", label, short(c1), short(c2),
                       "" if "sig" in msg else " (UNSIGNED, weak)",
                       reply.get("status") or "REJECTED: " + str(reply.get("error")))
         return reply.get("ok", False)
@@ -222,11 +229,14 @@ class Member:
         """A7 attack: cast a ballot in another member's name, with no valid signature."""
         h = self.treasury_public_key()
         v = 1 if vote_str == "yes" else 0
-        c1, c2 = voting.encrypt_vote(v, h)
+        # the attacker knows r, so it can make a valid range proof for any name;
+        # only the member's signature stops this
+        c1, c2, proof = voting.encrypt_vote_with_proof(v, h, as_name, 1)
         self.log.warning("A7: stuffing a %s ballot labelled as %s (no valid signature)",
                          vote_str, as_name)
         reply = self.call({"op": "ballot", "name": as_name, "vote_number": 1,
-                           "c1": to_hex(c1), "c2": to_hex(c2)})
+                           "c1": to_hex(c1), "c2": to_hex(c2),
+                           "proof": {k: to_hex(x) for k, x in proof.items()}})
         self.log.info("stuffed ballot as %s -> %s", as_name,
                       reply.get("status") or "REJECTED: " + str(reply.get("error")))
         return reply.get("ok", False)
@@ -242,6 +252,13 @@ class Member:
             self.log.warning("tally-info refused: %s", reply.get("error"))
             return False
         C1 = from_hex(reply["C1"])
+        # Only ever decrypt the PRODUCT of all ballots: recompute it ourselves, so a
+        # dishonest server cannot pass off one member's c1 as "the aggregate".
+        ballots = [(from_hex(a), from_hex(b)) for a, b in reply.get("ballots", [])]
+        if len(ballots) < 2 or voting.aggregate_ballots(ballots)[0] != C1:
+            self.log.warning("tally-info: C1 is not the product of >= 2 ballots; "
+                             "refusing to decrypt (could expose a single vote)")
+            return False
         commitments, *_ = self.get_vault_info()
         i, s_i = self.index(), self.load_share()
         h_i = sharing.verification_key(i, commitments)
@@ -328,6 +345,8 @@ def main() -> None:
     parser.add_argument("--cheat", action="store_true", help="M2/A5: send d_i * g instead of d_i")
     parser.add_argument("--check-share", action="store_true", help="M2: only verify the share, no opening")
     parser.add_argument("--vote", choices=["yes", "no"], help="M3: cast a signed yes/no ballot")
+    parser.add_argument("--bad-vote", type=int, metavar="V",
+                        help="M3 bonus demo: dishonestly encrypt v=V (e.g. 3); rejected by the range proof")
     parser.add_argument("--stuff-vote", choices=["yes", "no"],
                         help="M3/A7: cast a ballot in another member's name (use with --stuff-as)")
     parser.add_argument("--stuff-as", help="M3/A7: the member name to stuff the ballot as")
@@ -361,6 +380,8 @@ def main() -> None:
                 member.send_dec_share(cheat=args.cheat)
             if args.vote:
                 member.cast_vote(args.vote)
+            if args.bad_vote is not None:
+                member.cast_vote("yes", bad_value=args.bad_vote)
             if args.stuff_vote:
                 member.stuff_vote(args.stuff_vote, args.stuff_as or "M1")
             if args.tally:

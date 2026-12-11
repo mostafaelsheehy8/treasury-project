@@ -31,7 +31,7 @@ MEMBER_NAMES = tuple(f"M{i}" for i in range(1, DEFAULT_N + 1))
 
 WEAKNESS_NAMES = {
     "unsigned-handshake", "fixed-nonce", "short-challenge", "no-nonce",
-    "no-proof", "no-share-check", "unsigned-ballots",
+    "no-proof", "no-share-check", "unsigned-ballots", "no-range-proof",
     "no-encryption",   # only for capture 1_plain.pcapng (frames sent in clear)
 }
 

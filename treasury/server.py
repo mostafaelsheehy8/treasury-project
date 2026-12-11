@@ -79,6 +79,7 @@ class TreasuryServer:
         self.ballots: dict[str, tuple[int, int]] = {}   # member name -> (c1, c2)
         self.tally_c1 = self.tally_c2 = None            # the aggregated ciphertext
         self.tally_count = 0                            # how many ballots were aggregated
+        self.tally_ballots: list[tuple[int, int]] = []  # the ballots that went into (C1, C2)
         self.tally_shares: dict[int, int] = {}          # accepted D_i, by member index
 
     def member_names(self) -> tuple[str, ...]:
@@ -264,6 +265,7 @@ class TreasuryServer:
                 items = sorted(self.ballots.items())
                 self.tally_c1, self.tally_c2 = voting.aggregate_ballots([v for _, v in items])
                 self.tally_count = len(items)
+                self.tally_ballots = [v for _, v in items]       # the exact ballots in (C1, C2)
                 self.tally_shares = {}
             self.log.info("tally started by %s: aggregated %d ballot(s) from %s -> C1=%s C2=%s "
                           "(need %s shares)", s.member, self.tally_count,
@@ -378,6 +380,19 @@ class TreasuryServer:
             if not ok:
                 self.log.warning("ballot from %s (%s): %s, rejected", name, sig_short(sig or ""), reason)
                 return {"ok": False, "error": reason}
+        if "no-range-proof" in self.weak:
+            self.log.warning("ballot from %s: WEAK no-range-proof: NOT checking that v is 0 or 1", name)
+        else:
+            try:
+                proof = {k: from_hex(v) for k, v in (msg.get("proof") or {}).items()}
+            except ValueError:
+                proof = None
+            ok, reason = voting.verify_vote_proof(self.commitments[0], c1, c2, name,
+                                                  vote_number, proof)
+            self.log.info("ballot from %s: %s", name, reason)
+            if not ok:
+                self.log.warning("ballot from %s rejected: %s", name, reason)
+                return {"ok": False, "error": reason}
         with self.lock:
             if name in self.ballots:
                 self.log.warning("ballot from %s: a ballot is already recorded, rejected (one per member)",
@@ -396,7 +411,10 @@ class TreasuryServer:
         if self.tally_c1 is None:
             return {"ok": False, "error": "no tally started yet (send a signed 'tally' request)"}
         return {"ok": True, "C1": to_hex(self.tally_c1), "C2": to_hex(self.tally_c2),
-                "count": self.tally_count}
+                "count": self.tally_count,
+                # the ballots themselves, so each member can recompute the product and
+                # make sure it only ever decrypts the aggregate, never a single ballot
+                "ballots": [[to_hex(c1), to_hex(c2)] for c1, c2 in self.tally_ballots]}
 
     def op_tally_share(self, s: Session, msg: dict) -> dict:
         """A verifiable decryption share of the aggregate C1 (same proof as the vault)."""

@@ -8,7 +8,8 @@ from treasury.opening import (combine_decryption_shares, make_decryption_share,
                              verify_decryption_share)
 from treasury.sharing import commitments_for, make_shares, verification_key
 from treasury.voting import (aggregate_ballots, ballot_transcript, encrypt_vote,
-                            tally_from_value, verify_ballot)
+                            encrypt_vote_with_proof, tally_from_value, verify_ballot,
+                            verify_vote_proof)
 
 
 class EncryptVoteTests(unittest.TestCase):
@@ -55,6 +56,48 @@ class BallotSignatureTests(unittest.TestCase):
     def test_missing_signature_rejected(self):
         ok, reason = verify_ballot(keys.verify, self.pub, GROUP, "M1", 1, self.c1, self.c2, None)
         self.assertFalse(ok)
+
+
+class RangeProofTests(unittest.TestCase):
+    """Bonus: the OR proof shows v is 0 or 1 without showing which."""
+    def setUp(self):
+        self.h = pow(G, secrets.randbelow(Q - 1) + 1, P)
+
+    def test_yes_and_no_both_verify(self):
+        for v in (0, 1):
+            c1, c2, proof = encrypt_vote_with_proof(v, self.h, "M1", 1)
+            ok, reason = verify_vote_proof(self.h, c1, c2, "M1", 1, proof)
+            self.assertTrue(ok, reason)
+
+    def test_vote_outside_0_1_rejected(self):
+        # a dishonest member encrypting g^3 cannot make the proof hold
+        for v in (2, 3, -1):
+            c1, c2, proof = encrypt_vote_with_proof(v, self.h, "M1", 1)
+            ok, _ = verify_vote_proof(self.h, c1, c2, "M1", 1, proof)
+            self.assertFalse(ok)
+
+    def test_proof_bound_to_name_and_number(self):
+        c1, c2, proof = encrypt_vote_with_proof(1, self.h, "M1", 1)
+        self.assertFalse(verify_vote_proof(self.h, c1, c2, "M2", 1, proof)[0])
+        self.assertFalse(verify_vote_proof(self.h, c1, c2, "M1", 2, proof)[0])
+
+    def test_proof_bound_to_ballot(self):
+        # the proof of one ballot does not fit another ballot
+        c1, c2, proof = encrypt_vote_with_proof(1, self.h, "M1", 1)
+        d1, d2 = encrypt_vote(1, self.h)
+        self.assertFalse(verify_vote_proof(self.h, d1, d2, "M1", 1, proof)[0])
+
+    def test_tampered_proof_rejected(self):
+        c1, c2, proof = encrypt_vote_with_proof(0, self.h, "M1", 1)
+        bad = dict(proof, z0=(proof["z0"] + 1) % Q)
+        self.assertFalse(verify_vote_proof(self.h, c1, c2, "M1", 1, bad)[0])
+        self.assertFalse(verify_vote_proof(self.h, c1, c2, "M1", 1, None)[0])
+
+    def test_both_branches_look_alike(self):
+        # same fields, all in range, for yes and no: the shape reveals nothing
+        for v in (0, 1):
+            _, _, proof = encrypt_vote_with_proof(v, self.h, "M1", 1)
+            self.assertEqual(sorted(proof), ["A0", "A1", "B0", "B1", "e0", "e1", "z0", "z1"])
 
 
 class TallyEndToEndTests(unittest.TestCase):
