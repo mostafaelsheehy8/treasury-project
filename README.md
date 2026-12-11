@@ -28,6 +28,8 @@ Treasury Student Starter Project.
   (exponential ElGamal under the treasury key), aggregated without opening any
   single ballot, then threshold-decrypted to reveal only the total. Bonus attack
   **A7** (`--weak unsigned-ballots`) is implemented, weak and secure.
+  Bonus: every ballot carries an OR (range) proof that `v ∈ {0,1}`
+  (`--weak no-range-proof` turns the check off).
 
 ## Requirements
 
@@ -323,6 +325,30 @@ Then one member aggregates and three send their decryption shares:
 
 The result (`YES=3 NO=2`) is logged and written to
 `runtime/data/server/tally_result.txt`. Restart the server for a fresh vote.
+Before sending its share, each member recomputes the product of the ballots and
+refuses to decrypt unless the server's `C1` really is that product (so a single
+ballot can never be decrypted on its own).
+
+### Bonus — range proof that `v ∈ {0,1}`
+
+Each ballot carries a disjunctive Chaum-Pedersen (OR) proof that it encrypts
+`g^0` or `g^1`, without showing which. Server log per ballot:
+`range proof OK (v is 0 or 1)`.
+
+**Weak (`--weak no-range-proof`): a member encrypting `v=3` counts three times.**
+
+```powershell
+.venv\Scripts\python.exe -m treasury.server --weak no-range-proof
+```
+```powershell
+.venv\Scripts\python.exe -m treasury.member --name M4 --weak no-range-proof --bad-vote 3
+```
+
+With three honest `no` votes plus M4's ballot, the tally reads `YES=3 NO=1 -> PASSED`.
+
+**Secure:** server with no flag, then
+`.venv\Scripts\python.exe -m treasury.member --name M4 --bad-vote 3` is rejected:
+`range proof FAILED`.
 
 ## Attack A7 — unsigned ballots (bonus)
 
@@ -343,6 +369,9 @@ Server log: `ballot from M2 recorded` (the forged ballot counts).
 **Secure: the same attempt is rejected.** Run the server with no flag and repeat
 the `--stuff-vote` command (without `--weak`): `ballot names M2 but the session
 is M1, rejected` — the ballot must carry M2's signature, which M1 cannot forge.
+
+Recorded demo of the vote, A7 and the range proof:
+`recordings/vote_M3_and_attack_A7.mp4` (script: `demos/rec_vote_a7.ps1`).
 
 ## Wireshark captures
 

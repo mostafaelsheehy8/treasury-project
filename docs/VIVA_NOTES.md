@@ -10,7 +10,15 @@
   threshold decryption reveals `g^{Σv}` — the total — not any single `c2`. No
   coalition below `t` can decrypt, and `t` members learn only the total, so an
   individual vote is never exposed.
-- **Known limit (M3):** the server cannot see that an encrypted ballot is really
-  `0/1`, so a dishonest member could encode a larger `v`. The signature stops
-  *ballot stuffing* (A7); a range (OR) proof that `v ∈ {0,1}` would close the
-  remaining gap and is a natural next bonus.
+- **Range proof (M3 bonus, done):** each ballot carries an OR proof that
+  `v ∈ {0,1}`. The voter picks the fake branch's answer `(e_j, z_j)` first and
+  solves for its commitments, so that branch checks by construction. But `e` comes
+  from the hash and fixes `e_0 + e_1`, so only one branch can be faked: the other
+  must be real. Name and number are inside `e`, so a proof can't be copied to
+  another member's ballot. Demo: `--weak no-range-proof` + `--bad-vote 3`.
+- **Members only decrypt the aggregate:** before sending `D_i`, a member
+  recomputes the product of the ballots from `tally-info` and refuses if `C1`
+  doesn't match (or there is < 2 ballots), so a dishonest server can't get a
+  single ballot decrypted.
+- **Remaining limit (M3):** if `t` members collude, they could decrypt any single
+  ballot.

@@ -102,19 +102,36 @@ fails, the share is wrong, so `M_i` sends a **signed** complaint (same signature
 ## Message flow — Milestone 3
 
 **Cast a ballot:** member encrypts `v ∈ {0,1}` as `c1=g^r`, `c2=g^v·h^r`
-(`h = C_0`), signs `["ballot", GROUP, name, number, c1, c2]`, sends
-`{op:"ballot", name, vote_number, c1, c2, sig}`. Server checks the signature,
-that `name` is the session's member, and one ballot per member.
+(`h = C_0`), adds an OR proof that `v ∈ {0,1}`, signs
+`["ballot", GROUP, name, number, c1, c2]`, sends
+`{op:"ballot", name, vote_number, c1, c2, proof, sig}`. Server checks the
+signature, that `name` is the session's member, the OR proof, and one ballot
+per member.
 
 **Tally (any `t` members):**
 1. one member sends a signed `tally` request → server aggregates
    `C1 = prod c1`, `C2 = prod c2` over all ballots.
-2. each `M_i` fetches `(C1, C2)` (`tally-info`) and sends `D_i = C1^{s_i}` with
+2. each `M_i` fetches `(C1, C2)` and the ballots (`tally-info`), checks `C1` is
+   the product of ≥ 2 ballots, and only then sends `D_i = C1^{s_i}` with
    the same Chaum-Pedersen proof as the vault (base `C1` instead of the vault's
    `c1`).
 3. at `t` accepted shares: `M = C2 · (prod D_i^{λ_i})^{-1} = g^{Σv}`; the server
    reads `Σv` by a small search over `0..#ballots`. Only the total appears. The
    request passes if `T ≥ 3` (our `t`).
+
+**Why nobody learns who voted what:** nobody holds `s` (the founder erased it,
+members only hold shares), so no single ballot can be decrypted. With a fresh
+`r`, `h^r` hides `g^v`: a `0` and a `1` ballot look like random pairs, and two
+`yes` ballots look different. The signature shows *who* voted, never *what*.
+Only the product `(C1, C2)` is decrypted, which needs `t` shares and gives just
+`g^{Σv}`. The only leak is the total itself (e.g. a unanimous vote).
+
+**Range proof (bonus), `v ∈ {0,1}`:** an OR Chaum-Pedersen proof. Real branch
+`v`: `A_v=g^w, B_v=h^w`; fake branch `j=1-v`: random `e_j, z_j`,
+`A_j=g^{z_j}c1^{-e_j}`, `B_j=h^{z_j}(c2/g^j)^{-e_j}`;
+`e=H("ballot-or",name,number,h,c1,c2,A_0,B_0,A_1,B_1)`, `e_v=e-e_j`,
+`z_v=w+e_v·r`. Server: `e_0+e_1=e` and for `j=0,1` `g^{z_j}=A_j c1^{e_j}`,
+`h^{z_j}=B_j (c2/g^j)^{e_j}`. Only one branch can be faked, and both look alike.
 
 ## Attacks (one line each)
 
@@ -124,6 +141,7 @@ that `name` is the session's member, and one ballot per member.
 | **A4** (bonus) | Log in as M1 by replaying an old login | `no-nonce` — `N` left out of `e` | `N` is inside `e=H("login",name,X_M,R,N)` and accepted only once, so an old `(R,z)` fails |
 | **A5** (mandatory) | A member breaks the opening unseen | `no-proof` — share sent with no proof, server skips the check; M3 sends `d_3·g` | each `d_i` carries a Chaum-Pedersen proof; the server rejects M3's forged share and opens with another member |
 | **A6** (bonus) | A wrong share breaks any opening it joins | `no-share-check` — founder hands M4 a wrong share, nobody verifies | every member checks `g^{s_i} = prod C_j^{i^j}` and complains before the opening |
+| **Range** (bonus) | One ballot counts as several votes | `no-range-proof` — `v` not checked; `--bad-vote 3` | OR proof that the ballot encrypts `g^0` or `g^1`; `v=3` fails it and is rejected |
 | **A7** (bonus) | Stuff a ballot in another member's name | `unsigned-ballots` — ballots unsigned, server trusts the name in the message | each ballot is signed and the server checks `name == session member`, one per member; a forged ballot is rejected |
 
 ### Attack A5 — Why the Chaum-Pedersen Proof Catches a Cheater
