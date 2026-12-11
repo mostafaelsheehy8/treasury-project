@@ -50,6 +50,9 @@ class TreasuryServer:
         self.used_nonces = set()         # every N is accepted only once
         self.ledger_file = self.folder / "ledger.json"
         self.ledger = json.loads(self.ledger_file.read_text()) if self.ledger_file.exists() else []
+        self.complaints_file = self.folder / "complaints.json"    # kept apart from the ledger
+        self.complaints = (json.loads(self.complaints_file.read_text())
+                           if self.complaints_file.exists() else [])
         self.load_treasury()
 
     # ---------- Milestone 2: treasury key ----------
@@ -221,7 +224,8 @@ class TreasuryServer:
 
     # ---------- signed requests and the ledger ----------
     def last_seq(self, member: str) -> int:
-        return max((e["seq"] for e in self.ledger if e["member"] == member), default=0)
+        """Last accepted seq; requests and complaints share one counter per member."""
+        return max((e["seq"] for e in self.ledger + self.complaints if e["member"] == member), default=0)
 
     def op_request(self, s: Session, msg: dict) -> dict:
         op, seq, body = msg.get("op"), msg.get("seq"), msg.get("body")
@@ -270,9 +274,25 @@ class TreasuryServer:
                 "c2": to_hex(self.vault_c2)}
 
     def op_complaint(self, s: Session, msg: dict) -> dict:
-        """A member whose share check failed refuses to take part (A6)."""
-        self.log.warning("complaint from %s: %s", s.member, msg.get("reason", "share check failed"))
-        return {"ok": True, "status": "complaint logged"}
+        """Signed complaint from a member whose share check failed (A6); never enters the ledger."""
+        seq, body = msg.get("seq"), msg.get("body")
+        what = f"complaint from {s.member} seq {seq} {json.dumps(body, sort_keys=True)}"
+        if not s.logged_in:
+            self.log.warning("%s: not logged in, rejected", what)
+            return {"ok": False, "error": "log in first"}
+        member_pub = load_public_key_pem(s.cert["public_key"])
+        sig = msg.get("sig") if isinstance(msg.get("sig"), str) else ""
+        with self.lock:
+            last = self.last_seq(s.member)
+            ok, reason = check_request(member_pub, s.member, msg, last)
+            if not ok:
+                self.log.warning("%s (%s, last seq %d): %s, rejected", what, sig_short(sig), last, reason)
+                return {"ok": False, "error": reason}
+            self.complaints.append({"member": s.member, "seq": seq, "op": "complaint", "body": body,
+                                    "sig": sig, "time": time.strftime("%Y-%m-%d %H:%M:%S")})
+            self.complaints_file.write_text(json.dumps(self.complaints, indent=2))
+        self.log.warning("%s (%s): %s, complaint recorded (not in ledger)", what, sig_short(sig), reason)
+        return {"ok": True, "status": "complaint recorded"}
 
     def member_index(self, name: str) -> int:
         return int(name[1:])

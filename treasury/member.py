@@ -153,15 +153,17 @@ class Member:
         return commitments, cs["t"], from_hex(reply["c1"]), from_hex(reply["c2"])
 
     def check_share(self, commitments) -> bool:
-        """Verify g^{s_i} = h_i; complain and refuse if it fails (unless skipping)."""
+        """Verify g^{s_i} = h_i; send a signed complaint and refuse if it fails (unless skipping)."""
         i, s_i = self.index(), self.load_share()
         ok = sharing.verify_share(s_i, i, commitments)
         h_i = sharing.verification_key(i, commitments)
         self.log.info("share check: g^s_%d vs h_%d=%s -> %s", i, i, short(h_i),
                       "OK" if ok else "FAILED")
         if not ok and "no-share-check" not in self.weak:
-            self.call({"op": "complaint", "reason": f"share of {self.name} does not match commitments"})
-            self.log.warning("share does not match commitments: complaint sent, refusing to take part")
+            accepted = self.send_request(
+                "complaint", {"reason": f"share of {self.name} does not match commitments"})
+            self.log.warning("share does not match commitments: signed complaint %s, refusing to take part",
+                             "accepted by server" if accepted else "NOT accepted by server")
         return ok
 
     def open_vault(self) -> bool:
