@@ -1,0 +1,21 @@
+M1       02:12:58  connected to 127.0.0.1:5050 with WEAK ['no-encryption']
+M1       02:12:58  handshake 1/3 sent: cert M1, X=a80cf33c
+M1       02:12:58  handshake 2/3 from server: certificate OK (group 16001538-16002370-16003976-16004861, name server, expires 2026-12-31), founder signature OK, Y=6fd5179a, signature OK (r=cf9b0102)
+M1       02:12:58  handshake 3/3 sent: member signature r=e372699b
+M1       02:12:58  session keys derived (HKDF, X=a80cf33c Y=6fd5179a); channel NOT ENCRYPTED (weak no-encryption)
+M1       02:12:58  sent frame 0 to server: {"X_M": "177680a2...", "op": "register"} (NOT encrypted)
+M1       02:12:58  received frame 0 from server: {"ok": true, "status": "already ..."}
+M1       02:12:58  register X_M=177680a2: already registered
+M1       02:12:58  sent frame 1 to server: {"R": "65167d2b...", "op": "login-start"} (NOT encrypted)
+M1       02:12:58  received frame 1 from server: {"e": "426ec15f...", "ok": true}
+M1       02:12:58  sent frame 2 to server: {"op": "login-finish", "z": "b44e0f46..."} (NOT encrypted)
+M1       02:12:58  received frame 2 from server: {"ok": true, "status": "logged i..."}
+M1       02:12:58  interactive login: R=65167d2b e=426ec15f z=b44e0f46 -> logged in (interactive)
+M1       02:12:58  sent frame 3 to server: {"op": "login-nonce"} (NOT encrypted)
+M1       02:12:58  received frame 3 from server: {"N": "13c7b300...", "ok": true}
+M1       02:12:58  sent frame 4 to server: {"R": "505564ff...", "op": "login-ni", "z": "75a3190b..."} (NOT encrypted)
+M1       02:12:58  received frame 4 from server: {"ok": true, "status": "logged i..."}
+M1       02:12:58  non-interactive login: N=13c7b300 R=505564ff e=H(login,M1,X_M,R,N)=e69772df z=75a3190b -> logged in (non-interactive)
+M1       02:12:58  sent frame 5 to server: {"body": {"amount": 50, "reason": "pizza"}, "op": "spend", "seq": 27, "sig": "30440220..."} (NOT encrypted)
+M1       02:12:58  received frame 5 from server: {"ok": true, "status": "added to..."}
+M1       02:12:58  request seq 27 spend {"amount": 50, "reason": "pizza"} (r=2b5ac6b0): added to ledger as entry 16

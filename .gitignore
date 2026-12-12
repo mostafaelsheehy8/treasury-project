@@ -10,5 +10,6 @@ runtime/
 *.pcapng
 
 # but DO keep the submission captures and their matching logs
-!captures/*.pcapng
-!captures/logs/**/*.log
+# (each capture lives in captures/<name>/ with its .pcapng and the run's logs)
+!captures/**/*.pcapng
+!captures/**/*.log

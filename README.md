@@ -409,8 +409,9 @@ Recorded demo of the vote, A7 and the range proof:
 ## Wireshark captures
 
 Capture on the loopback interface with filter
-`tcp.port == 5050 || tcp.port == 6000`. Keep the `runtime/logs/*.log` from the
-same run with each capture.
+`tcp.port == 5050 || tcp.port == 6000`. Each capture lives in its own folder
+`captures/<name>/` together with the `*.log` of every program from the same run
+(for `1_plain` and `2_secure`: `server.log` and `M1.log`).
 
 | File | How to make it |
 |---|---|

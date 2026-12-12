@@ -1,0 +1,21 @@
+M1       02:13:24  connected to 127.0.0.1:5050 (secure)
+M1       02:13:24  handshake 1/3 sent: cert M1, X=83d28ae2
+M1       02:13:24  handshake 2/3 from server: certificate OK (group 16001538-16002370-16003976-16004861, name server, expires 2026-12-31), founder signature OK, Y=8b733238, signature OK (r=5ca6928b)
+M1       02:13:24  handshake 3/3 sent: member signature r=e1bb1b8d
+M1       02:13:24  session keys derived (HKDF, X=83d28ae2 Y=8b733238); channel AES-256-GCM
+M1       02:13:24  sent frame 0 to server: {"X_M": "177680a2...", "op": "register"}
+M1       02:13:24  received frame 0 from server: {"ok": true, "status": "already ..."}
+M1       02:13:24  register X_M=177680a2: already registered
+M1       02:13:24  sent frame 1 to server: {"R": "6438ba63...", "op": "login-start"}
+M1       02:13:24  received frame 1 from server: {"e": "41083be1...", "ok": true}
+M1       02:13:24  sent frame 2 to server: {"op": "login-finish", "z": "238fc2bd..."}
+M1       02:13:24  received frame 2 from server: {"ok": true, "status": "logged i..."}
+M1       02:13:24  interactive login: R=6438ba63 e=41083be1 z=238fc2bd -> logged in (interactive)
+M1       02:13:24  sent frame 3 to server: {"op": "login-nonce"}
+M1       02:13:24  received frame 3 from server: {"N": "3787748c...", "ok": true}
+M1       02:13:24  sent frame 4 to server: {"R": "66b90bc7...", "op": "login-ni", "z": "25da059e..."}
+M1       02:13:24  received frame 4 from server: {"ok": true, "status": "logged i..."}
+M1       02:13:24  non-interactive login: N=3787748c R=66b90bc7 e=H(login,M1,X_M,R,N)=3ad9a3da z=25da059e -> logged in (non-interactive)
+M1       02:13:24  sent frame 5 to server: {"body": {"amount": 50, "reason": "pizza"}, "op": "spend", "seq": 28, "sig": "30450220..."}
+M1       02:13:24  received frame 5 from server: {"ok": true, "status": "added to..."}
+M1       02:13:24  request seq 28 spend {"amount": 50, "reason": "pizza"} (r=1a96b07a): added to ledger as entry 17
