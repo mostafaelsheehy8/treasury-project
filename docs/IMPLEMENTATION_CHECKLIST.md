@@ -35,9 +35,9 @@
 
 ## Evaluation and submission
 - [x] Write test cases for normal behavior, invalid inputs and replay attempts. (73 tests, all pass.)
-- [ ] For every test, record expected result, actual result, and a short explanation.
+- [x] For every test, record expected result, actual result, and a short explanation. (See `TEST_RESULTS.md`.)
 - [x] Capture the Milestone 1 Wireshark traces listed in the handout.
 - [x] Keep the logs from each matching run with its capture. (Each capture in `captures/<name>/` with its `.pcapng` and the run's logs.)
 - [x] README contains exact run commands.
-- [ ] Design sheet is no more than four pages. (Prose trimmed and LaTeX removed; confirm the final PDF export is <= 4 pages.)
+- [x] Design sheet is no more than four pages. (`DESIGN_SHEET.pdf` is 3 pages.)
 - [x] Screen-record each required attack; keep each recording at or below three minutes.
