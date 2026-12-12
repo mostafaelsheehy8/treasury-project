@@ -4,6 +4,7 @@ import unittest
 import logging
 
 from treasury.certificates import create_certificate
+from treasury.config import CERT_EXPIRES
 from treasury.channel import (ChannelError, HandshakeError, SecureChannel, derive_directional_keys,
                               member_handshake, server_handshake)
 from treasury.keys import generate_private_key, public_key_pem
@@ -54,9 +55,9 @@ class HandshakeTests(unittest.TestCase):
         self.server_key = generate_private_key()
         self.m1_key = generate_private_key()
         self.server_cert = create_certificate(self.founder, "server", public_key_pem(self.server_key),
-                                              "2026-12-31").to_dict()
+                                              CERT_EXPIRES).to_dict()
         self.m1_cert = create_certificate(self.founder, "M1", public_key_pem(self.m1_key),
-                                          "2026-12-31").to_dict()
+                                          CERT_EXPIRES).to_dict()
 
     def run_pair(self, member_kwargs=None, server_kwargs=None):
         a, b = socket.socketpair()
@@ -105,7 +106,7 @@ class HandshakeTests(unittest.TestCase):
         self.assertIn("signature MISSING", str(r["member_error"]))
 
     def test_member_cert_other_group_rejected(self):
-        bad = create_certificate(self.founder, "M1", public_key_pem(self.m1_key), "2026-12-31",
+        bad = create_certificate(self.founder, "M1", public_key_pem(self.m1_key), CERT_EXPIRES,
                                  group="10000000-20000000-30000000").to_dict()
         r = self.run_pair(member_kwargs={"certificate": bad})
         self.assertIn("wrong group", str(r["server_error"]))

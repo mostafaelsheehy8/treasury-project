@@ -15,7 +15,7 @@ DATA_DIR = Path("runtime") / "data"
 
 # Certificate expiry date (ISO format). Must still be in the future on the
 # day of the live evaluation; override with: founder --expires YYYY-MM-DD
-CERT_EXPIRES = "2026-12-31"
+CERT_EXPIRES = "2027-03-31"
 
 # Milestone 2 file names (in each program's own data folder)
 SHARE_FILE = "share.secret"

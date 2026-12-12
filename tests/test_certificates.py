@@ -1,8 +1,8 @@
 import unittest
-from datetime import date
+from datetime import date, timedelta
 
 from treasury.certificates import check_certificate, create_certificate, verify_certificate
-from treasury.config import GROUP
+from treasury.config import CERT_EXPIRES, GROUP
 from treasury.keys import generate_private_key, public_key_pem
 
 
@@ -14,7 +14,7 @@ class CertificateTests(unittest.TestCase):
 
     def cert(self, **kw):
         args = dict(founder_private_key=self.founder, name="M1",
-                    public_key_pem=self.member_pem, expires="2026-12-31")
+                    public_key_pem=self.member_pem, expires=CERT_EXPIRES)
         args.update(kw)
         return create_certificate(**args).to_dict()
 
@@ -41,8 +41,8 @@ class CertificateTests(unittest.TestCase):
         self.assertIn("name", reason)
 
     def test_expired_refused(self):
-        ok, reason = check_certificate(self.cert(), self.founder_pub, "M1",
-                                       today=date(2027, 1, 1))
+        day_after = date.fromisoformat(CERT_EXPIRES) + timedelta(days=1)
+        ok, reason = check_certificate(self.cert(), self.founder_pub, "M1", today=day_after)
         self.assertFalse(ok)
         self.assertIn("expired", reason)
 
