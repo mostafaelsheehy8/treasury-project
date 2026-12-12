@@ -80,15 +80,12 @@ erase `s, f, u, r`.
 **Share check (any member):** fetch signed `commitments.json`, verify the
 founder's signature, then check its own share: `g^{s_i} = prod C_j^{i^j} mod p`.
 
-**Why this works (Shamir + Feldman):** The secret `s` is the value at `x = 0` of a
-random polynomial `f` of degree `t-1`, and each member `M_i` gets one point on it,
-`s_i = f(i)`. With `t = 3`, three points determine the curve and so `s`, while two
-points fit a curve for any `s`, so two shares alone reveal nothing. The founder
-also publishes signed commitments `C_j = g^{a_j}`. They hide the coefficients
-because discrete log is hard, but they let `M_i` compute
-`h_i = C_0·C_1^i·C_2^{i^2} = g^{f(i)}` and check that `g^{s_i} = h_i`. If the check
-fails, the share is wrong, so `M_i` sends a **signed** complaint (same signature and
-`seq` check as a request, kept outside the ledger) and refuses to take part.
+**Why this works (Shamir + Feldman):** `s` is `f(0)` for a random degree-`t-1`
+polynomial and each `M_i` holds one point `s_i = f(i)`. Any `t` points fix `f` and
+so `s`; fewer than `t` fit every `s`, so they reveal nothing. The signed
+commitments `C_j = g^{a_j}` hide the coefficients (discrete log) yet let `M_i` form
+`h_i = prod C_j^{i^j} = g^{f(i)}` and check `g^{s_i} = h_i`; a failed check triggers
+a **signed** complaint (kept outside the ledger) and the member refuses to take part.
 
 **Open the vault (any `t` members):**
 1. one member sends a signed `open` request (resets the server's share set).
@@ -124,12 +121,11 @@ proof, and one ballot per member.
    reads `Σv` by a small search over `0..#ballots`. Only the total appears. The
    request passes if `T ≥ 3` (our `t`).
 
-**Why nobody learns who voted what:** nobody holds `s` (the founder erased it,
-members only hold shares), so no single ballot can be decrypted. With a fresh
-`r`, `h^r` hides `g^v`: a `0` and a `1` ballot look like random pairs, and two
-`yes` ballots look different. The signature shows *who* voted, never *what*.
-Only the product `(C1, C2)` is decrypted, which needs `t` shares and gives just
-`g^{Σv}`. The only leak is the total itself (e.g. a unanimous vote).
+**Why nobody learns who voted what:** nobody holds `s` (only shares), so no single
+ballot decrypts. A fresh `r` makes `h^r` hide `g^v`, so `0`, `1` and two `yes`
+ballots all look like random pairs; the signature shows *who* voted, never *what*.
+Only the product `(C1, C2)` is opened (needs `t` shares) and yields just `g^{Σv}` —
+the one leak is the total itself.
 
 **Range proof (bonus), `v ∈ {0,1}`:** an OR Chaum-Pedersen proof. Real branch
 `v`: `A_v=g^w, B_v=h^w`; fake branch `j=1-v`: random `e_j, z_j`,
@@ -149,5 +145,11 @@ Only the product `(C1, C2)` is decrypted, which needs `t` shares and gives just
 | **Range** (bonus) | One ballot counts as several votes | `no-range-proof` — `v` not checked; `--bad-vote 3` | OR proof that the ballot encrypts `g^0` or `g^1`; `v=3` fails it and is rejected |
 | **A7** (bonus) | Add a yes vote: her A1 proxy turns M2's `c2` into `c2·g` (no → yes) | `unsigned-ballots` — ballots unsigned; total off by one | ballot signed over `(name, k, c1, c2)`; `c2·g` fails the signature, ballot rejected |
 
-### Attack A5 — Why the Chaum-Pedersen Proof Catches a Cheater
-When a member sends a decryption share $d_i = c_1^{s_i} \bmod p$, it must prove that $d_i$ was computed using the same secret share $s_i$ committed in $h_i = g^{s_i} \bmod p$, without revealing $s_i$. Using a random $w$, the member computes $T_1 = g^w$ and $T_2 = C_1^w$, hashes them into challenge $e$, and sends $z = w + e \cdot s_i \bmod q$. The server checks both $g^z \equiv T_1 \cdot h_i^e \pmod p$ and $c_1^z \equiv T_2 \cdot d_i^e \pmod p$. If a cheating member like M3 alters its share to $d_3 \cdot g$, the discrete logarithm of $d_3 \cdot g$ to base $c_1$ no longer equals $s_3$, so both equations cannot hold at the same time. The server detects the invalid proof, rejects M3's share, and opens the vault using another valid member.
+### Attack A5 — why the Chaum-Pedersen proof catches a cheater
+A share `d_i = c1^{s_i}` carries a proof that the *same* `s_i` sits behind both
+`d_i` (base `c1`) and `h_i = g^{s_i}` (base `g`), without revealing `s_i`: with a
+random `w` the member sends `T1 = g^w`, `T2 = c1^w`, `z = w + e·s_i`
+(`e = H("dec", i, c1, h_i, d_i, T1, T2)`), and the server checks
+`g^z = T1·h_i^e` and `c1^z = T2·d_i^e`. If M3 swaps its share for `d_3·g`, the
+discrete log of `d_3·g` to base `c1` is no longer `s_3`, so the two checks cannot
+both hold — the forged share is rejected and the vault opens with another member.
